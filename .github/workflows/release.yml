@@ -1,0 +1,26 @@
+name: Release Extension ZIP
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package Manifest V3 ZIP
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          zip -r "starsignal-hangar-sync-${TAG}.zip" manifest.json popup.html popup.js icons/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: starsignal-hangar-sync-*.zip
+          generate_release_notes: true
