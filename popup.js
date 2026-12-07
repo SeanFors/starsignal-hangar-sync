@@ -53,10 +53,16 @@ async function getActiveTab() {
   return tab;
 }
 
+function isRsiHangarUrl(url) {
+  return /^https:\/\/(www\.)?robertsspaceindustries\.com\/([a-z]{2}(-[a-z]{2})?\/)?account\/pledges/i.test(
+    String(url || '')
+  );
+}
+
 async function checkTabState() {
   try {
     const tab = await getActiveTab();
-    const onHangar = Boolean(tab?.url && String(tab.url).includes('robertsspaceindustries.com/account/pledges'));
+    const onHangar = isRsiHangarUrl(tab?.url);
     btnOpenRsi.classList.toggle('hidden', onHangar);
     statusEl.textContent = onHangar
       ? 'RSI My Hangar detected — ready to scan.'
@@ -68,7 +74,7 @@ async function checkTabState() {
 
 async function scanActiveHangarTab() {
   const tab = await getActiveTab();
-  if (!tab?.id || !String(tab.url || '').includes('robertsspaceindustries.com/account/pledges')) {
+  if (!tab?.id || !isRsiHangarUrl(tab.url)) {
     throw new Error('Please open https://robertsspaceindustries.com/account/pledges first.');
   }
 
@@ -88,9 +94,10 @@ async function scanActiveHangarTab() {
 
       const found = new Set(extract(document));
       let pagesScanned = 1;
+      const basePath = window.location.pathname.replace(/\/$/, '');
 
       for (let page = 1; page <= 30; page++) {
-        const resp = await fetch(`/account/pledges?page=${page}`, { credentials: 'include' });
+        const resp = await fetch(`${basePath}?page=${page}`, { credentials: 'include' });
         if (!resp.ok) break;
         const html = await resp.text();
         const doc = new DOMParser().parseFromString(html, 'text/html');
