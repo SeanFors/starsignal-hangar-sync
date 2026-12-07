@@ -27,7 +27,7 @@
       }
       * { box-sizing: border-box; }
       body {
-        width: 332px;
+        width: 324px;
         margin: 0;
         padding: 14px;
         background: var(--bg);
@@ -38,20 +38,29 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 8px;
         margin-bottom: 10px;
       }
       h1 {
         margin: 0;
-        font-size: 14px;
+        font-size: 13.5px;
         font-weight: 700;
         letter-spacing: 0.08em;
         color: var(--accent);
         text-transform: uppercase;
       }
-      .ver {
-        font-size: 11px;
-        font-family: ui-monospace, monospace;
-        color: var(--muted);
+      .org-pill {
+        padding: 4px 8px;
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--ink);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .org-pill:hover {
+        border-color: var(--accent);
       }
       .org-switch {
         display: grid;
@@ -109,16 +118,32 @@
         opacity: 0.55;
         cursor: wait;
       }
+      details {
+        margin-top: 8px;
+        border-top: 1px solid var(--border);
+        padding-top: 8px;
+      }
+      summary {
+        font-size: 12px;
+        color: var(--muted);
+        cursor: pointer;
+        user-select: none;
+        list-style: none;
+      }
+      summary:hover {
+        color: var(--ink);
+      }
       .row-2 {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 6px;
+        margin-top: 8px;
       }
       .row-2 .btn {
-        min-height: 34px;
+        min-height: 32px;
         font-size: 12px;
         font-weight: 600;
-        margin-bottom: 8px;
+        margin-bottom: 0;
       }
       #status {
         margin-top: 2px;
@@ -130,41 +155,47 @@
         color: var(--muted);
         line-height: 1.4;
       }
-      .hidden { display: none; }
+      .hidden { display: none !important; }
       .footer {
         margin-top: 10px;
         font-size: 11px;
         color: var(--muted);
-        opacity: 0.78;
+        opacity: 0.72;
         text-align: center;
       }
     </style>
   </head>
   <body>
     <div class="header">
-      <h1>Star Signal · Hangar Sync</h1>
-      <span class="ver">v1.0.1</span>
+      <h1>Hangar Sync</h1>
+      <button id="org-pill" type="button" class="org-pill" title="Switch destination Star Signal org">
+        Exo Astra ▾
+      </button>
     </div>
 
-    <div class="org-switch" role="group" aria-label="Destination Star Signal Site">
+    <div id="org-switch" class="org-switch hidden" role="group" aria-label="Destination Star Signal Site">
       <button id="org-exoastra" type="button" class="org-btn active">Exo Astra</button>
       <button id="org-containmentloss" type="button" class="org-btn">Containment Loss</button>
     </div>
 
     <p id="helper-copy">
-      Open your RSI <strong>My Hangar</strong> page, then sync your fleet directly to your Star Signal site — 100% private in your browser.
+      Sync your RSI <strong>My Hangar</strong> directly to Star Signal — 100% private in your browser.
     </p>
 
-    <button id="btn-open-rsi" type="button" class="btn hidden">Open RSI My Hangar ↗</button>
+    <button id="btn-open-rsi" type="button" class="btn primary hidden">Open RSI My Hangar ↗</button>
     <button id="btn-sync-web" type="button" class="btn primary">Sync to starsignal.exoastra.org</button>
 
-    <div class="row-2">
-      <button id="btn-csv" type="button" class="btn">Export CSV</button>
-      <button id="btn-json" type="button" class="btn">Export JSON</button>
-    </div>
-
     <div id="status">Checking active tab…</div>
-    <div class="footer">No passwords stored · Zero external servers</div>
+
+    <details>
+      <summary>▸ Export file (CSV / JSON)</summary>
+      <div class="row-2">
+        <button id="btn-csv" type="button" class="btn">Export CSV</button>
+        <button id="btn-json" type="button" class="btn">Export JSON</button>
+      </div>
+    </details>
+
+    <div class="footer">v1.1.0 · Zero passwords stored · Local only</div>
 
     <script src="popup.js"></script>
   </body>

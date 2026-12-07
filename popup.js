@@ -23,6 +23,8 @@ const btnSyncWeb = document.getElementById('btn-sync-web');
 const btnOpenRsi = document.getElementById('btn-open-rsi');
 const btnCsv = document.getElementById('btn-csv');
 const btnJson = document.getElementById('btn-json');
+const orgPill = document.getElementById('org-pill');
+const orgSwitch = document.getElementById('org-switch');
 const orgButtons = {
   exoastra: document.getElementById('org-exoastra'),
   containmentloss: document.getElementById('org-containmentloss'),
@@ -30,13 +32,17 @@ const orgButtons = {
 
 let activeOrg = ORGS.exoastra;
 
-function selectOrg(orgId) {
+function selectOrg(orgId, collapsePicker = true) {
   activeOrg = ORGS[orgId] || ORGS.exoastra;
   document.documentElement.dataset.org = activeOrg.id;
+  orgPill.textContent = `${activeOrg.label} ▾`;
   btnSyncWeb.textContent = `Sync to ${activeOrg.host}`;
   Object.entries(orgButtons).forEach(([id, btn]) => {
     btn.classList.toggle('active', id === activeOrg.id);
   });
+  if (collapsePicker) {
+    orgSwitch.classList.add('hidden');
+  }
   try {
     localStorage.setItem(STORAGE_KEY, activeOrg.id);
   } catch {}
@@ -64,11 +70,12 @@ async function checkTabState() {
     const tab = await getActiveTab();
     const onHangar = isRsiHangarUrl(tab?.url);
     btnOpenRsi.classList.toggle('hidden', onHangar);
+    btnSyncWeb.classList.toggle('hidden', !onHangar);
     statusEl.textContent = onHangar
-      ? 'RSI My Hangar detected — ready to scan.'
-      : 'Open your RSI My Hangar page first, then click Sync.';
+      ? 'RSI My Hangar detected — click Sync above.'
+      : 'Step 1: Open your RSI My Hangar page, then click this icon again to sync.';
   } catch {
-    statusEl.textContent = 'Ready — open robertsspaceindustries.com/account/pledges';
+    statusEl.textContent = 'Open robertsspaceindustries.com/account/pledges first.';
   }
 }
 
@@ -126,8 +133,12 @@ function downloadFile(filename, content, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-orgButtons.exoastra.addEventListener('click', () => selectOrg('exoastra'));
-orgButtons.containmentloss.addEventListener('click', () => selectOrg('containmentloss'));
+orgPill.addEventListener('click', () => {
+  orgSwitch.classList.toggle('hidden');
+});
+
+orgButtons.exoastra.addEventListener('click', () => selectOrg('exoastra', true));
+orgButtons.containmentloss.addEventListener('click', () => selectOrg('containmentloss', true));
 
 btnOpenRsi.addEventListener('click', () => {
   chrome.tabs.create({ url: RSI_HANGAR_URL });
@@ -190,8 +201,12 @@ btnJson.addEventListener('click', async () => {
 
 try {
   const saved = localStorage.getItem(STORAGE_KEY);
-  selectOrg(saved === 'containmentloss' ? 'containmentloss' : 'exoastra');
+  if (saved === 'containmentloss' || saved === 'exoastra') {
+    selectOrg(saved, true);
+  } else {
+    selectOrg('exoastra', false); // First run: show org picker
+  }
 } catch {
-  selectOrg('exoastra');
+  selectOrg('exoastra', false);
 }
 checkTabState();
