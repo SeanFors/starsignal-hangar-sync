@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Star Signal · RSI Hangar Sync",
-  "version": "1.1.0",
-  "description": "Privately sync your Star Citizen RSI Hangar to Star Signal (Exo Astra or Containment Loss) or export clean CSV/JSON. 100% local, zero credentials stored.",
+  "version": "1.2.0",
+  "description": "Privately sync your Star Citizen RSI Hangar (hulls, custom names & insurance) to Star Signal or export CSV/JSON. 100% local.",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": [
     "https://robertsspaceindustries.com/account/pledges*",

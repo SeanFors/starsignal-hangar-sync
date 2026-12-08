@@ -118,6 +118,57 @@
         opacity: 0.55;
         cursor: wait;
       }
+      .sync-both {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin: 0 0 8px 0;
+        padding: 6px 8px;
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.02);
+        font-size: 11px;
+        line-height: 1.3;
+        color: var(--muted);
+        cursor: pointer;
+        user-select: none;
+      }
+      .sync-both:hover {
+        border-color: var(--accent);
+        color: var(--ink);
+      }
+      .sync-both input[type='checkbox'] {
+        margin: 0;
+        width: 13px;
+        height: 13px;
+        accent-color: var(--accent);
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .sync-both input[type='checkbox']:checked + span {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .delta-card {
+        margin: 0 0 8px 0;
+        padding: 7px 10px;
+        border-radius: var(--radius);
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--accent);
+      }
+      .delta-metrics {
+        font-size: 11.5px;
+        font-weight: 700;
+        color: var(--accent);
+        line-height: 1.35;
+      }
+      .delta-detail {
+        margin-top: 2px;
+        font-size: 10.5px;
+        color: var(--muted);
+        line-height: 1.35;
+      }
       details {
         margin-top: 8px;
         border-top: 1px solid var(--border);
@@ -185,6 +236,16 @@
     <button id="btn-open-rsi" type="button" class="btn primary hidden">Open RSI My Hangar ↗</button>
     <button id="btn-sync-web" type="button" class="btn primary">Sync to starsignal.exoastra.org</button>
 
+    <label id="sync-both-row" class="sync-both" for="chk-sync-both">
+      <input id="chk-sync-both" type="checkbox" />
+      <span>Sync both org sites (Exo Astra + Containment Loss)</span>
+    </label>
+
+    <div id="delta-card" class="delta-card hidden" aria-live="polite">
+      <div id="delta-metrics" class="delta-metrics"></div>
+      <div id="delta-detail" class="delta-detail hidden"></div>
+    </div>
+
     <div id="status">Checking active tab…</div>
 
     <details>
@@ -195,7 +256,7 @@
       </div>
     </details>
 
-    <div class="footer">v1.1.0 · Zero passwords stored · Local only</div>
+    <div class="footer">v1.2.0 · Zero passwords stored · Local only</div>
 
     <script src="popup.js"></script>
   </body>
