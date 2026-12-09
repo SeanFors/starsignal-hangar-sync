@@ -1,25 +1,30 @@
-const ORGS = {
-  exoastra: {
-    id: 'exoastra',
-    label: 'Exo Astra',
-    host: 'starsignal.exoastra.org',
-    url: 'https://starsignal.exoastra.org/fleet',
-    filePrefix: 'exoastra-fleet',
-  },
-  containmentloss: {
-    id: 'containmentloss',
-    label: 'Containment Loss',
-    host: 'starsignal.containmentloss.com',
-    url: 'https://starsignal.containmentloss.com/fleet',
-    filePrefix: 'containmentloss-fleet',
-  },
-};
-
+const DEFAULT_SITE_URL = 'https://www.certifleet.org/fleet';
+const GLASS_LOCAL_BASE = 'http://127.0.0.1:47110';
 const RSI_HANGAR_URL = 'https://robertsspaceindustries.com/account/pledges';
-const STORAGE_KEY = 'starsignal:hangar-sync:org';
-const LAST_SCAN_KEY = 'starsignal:hangar-sync:last-scan';
-const LAST_SUMMARY_KEY = 'starsignal:hangar-sync:last-summary';
-const SYNC_BOTH_KEY = 'starsignal:hangar-sync:sync-both';
+const CUSTOM_URL_KEY = 'certifleet:hangar-sync:custom-url';
+const LAST_SCAN_KEY = 'certifleet:hangar-sync:last-scan';
+const LAST_SUMMARY_KEY = 'certifleet:hangar-sync:last-summary';
+
+function resolveTargetSite(rawCustomUrl) {
+  const cleaned = String(rawCustomUrl || '').trim();
+  if (cleaned) {
+    try {
+      const parsed = new URL(cleaned);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return {
+          url: parsed.toString().replace(/#.*$/, ''),
+          host: parsed.hostname.replace(/^www\./, ''),
+          filePrefix: parsed.hostname.replace(/^www\./, '').replace(/[^a-z0-9]+/gi, '-') + '-fleet',
+        };
+      }
+    } catch {}
+  }
+  return {
+    url: DEFAULT_SITE_URL,
+    host: 'certifleet.org',
+    filePrefix: 'certifleet-fleet',
+  };
+}
 
 function normalizeShipKey(str) {
   const base = String(str || '')
@@ -528,25 +533,22 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   const btnOpenRsi = document.getElementById('btn-open-rsi');
   const btnCsv = document.getElementById('btn-csv');
   const btnJson = document.getElementById('btn-json');
-  const orgPill = document.getElementById('org-pill');
-  const orgSwitch = document.getElementById('org-switch');
-  const chkSyncBoth = document.getElementById('chk-sync-both');
+  const glassPill = document.getElementById('glass-pill');
+  const glassPillText = document.getElementById('glass-pill-text');
   const deltaCard = document.getElementById('delta-card');
   const deltaMetrics = document.getElementById('delta-metrics');
   const deltaDetail = document.getElementById('delta-detail');
-  const orgButtons = {
-    exoastra: document.getElementById('org-exoastra'),
-    containmentloss: document.getElementById('org-containmentloss'),
-  };
+  const customUrlInput = document.getElementById('custom-url-input');
+  const btnSaveUrl = document.getElementById('btn-save-url');
+  const btnResetUrl = document.getElementById('btn-reset-url');
 
-  let activeOrg = ORGS.exoastra;
+  let glassConnected = false;
+  let targetSite = resolveTargetSite('');
 
   function updateSyncButtonLabel() {
-    if (chkSyncBoth && chkSyncBoth.checked) {
-      btnSyncWeb.textContent = 'Sync Both Orgs (EA + CL)';
-    } else {
-      btnSyncWeb.textContent = `Sync to ${activeOrg.host}`;
-    }
+    btnSyncWeb.textContent = glassConnected
+      ? `Sync to ${targetSite.host} + Glass`
+      : `Sync to ${targetSite.host}`;
   }
 
   function renderDeltaSummary(metricsText, detailText = '') {
@@ -591,26 +593,54 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     return delta;
   }
 
-  function selectOrg(orgId, collapsePicker = true) {
-    activeOrg = ORGS[orgId] || ORGS.exoastra;
-    document.documentElement.dataset.org = activeOrg.id;
-    orgPill.textContent = `${activeOrg.label} ▾`;
-    updateSyncButtonLabel();
-    Object.entries(orgButtons).forEach(([id, btn]) => {
-      btn.classList.toggle('active', id === activeOrg.id);
-    });
-    if (collapsePicker) {
-      orgSwitch.classList.add('hidden');
-    }
-    try {
-      localStorage.setItem(STORAGE_KEY, activeOrg.id);
-    } catch {}
-  }
-
   function setBusy(busy) {
     btnSyncWeb.disabled = busy;
     btnCsv.disabled = busy;
     btnJson.disabled = busy;
+  }
+
+  async function probeLocalGlass() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1200);
+    try {
+      const res = await fetch(`${GLASS_LOCAL_BASE}/api/snapshot`, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      glassConnected = res.ok;
+    } catch {
+      glassConnected = false;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (glassPill && glassPillText) {
+      glassPill.classList.toggle('connected', glassConnected);
+      glassPillText.textContent = glassConnected ? 'Glass Connected' : 'Web Only';
+    }
+    updateSyncButtonLabel();
+    return glassConnected;
+  }
+
+  async function pushToLocalGlass(ships) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try {
+      const res = await fetch(`${GLASS_LOCAL_BASE}/api/fleet/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ships,
+          source: 'rsi-hangar-sync',
+          replaceSource: true,
+        }),
+        signal: controller.signal,
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function getActiveTab() {
@@ -666,25 +696,38 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     return `"${String(val || '').replace(/"/g, '""')}"`;
   }
 
-  orgPill.addEventListener('click', () => {
-    orgSwitch.classList.toggle('hidden');
-  });
-
-  orgButtons.exoastra.addEventListener('click', () => selectOrg('exoastra', true));
-  orgButtons.containmentloss.addEventListener('click', () => selectOrg('containmentloss', true));
-
-  if (chkSyncBoth) {
-    chkSyncBoth.addEventListener('change', () => {
-      updateSyncButtonLabel();
-      try {
-        localStorage.setItem(SYNC_BOTH_KEY, chkSyncBoth.checked ? 'true' : 'false');
-      } catch {}
-    });
-  }
-
   btnOpenRsi.addEventListener('click', () => {
     chrome.tabs.create({ url: RSI_HANGAR_URL });
   });
+
+  if (btnSaveUrl && customUrlInput) {
+    btnSaveUrl.addEventListener('click', () => {
+      const raw = customUrlInput.value.trim();
+      if (raw && !/^https?:\/\//i.test(raw)) {
+        statusEl.textContent = 'Please enter a full URL starting with https://';
+        return;
+      }
+      try {
+        if (raw) localStorage.setItem(CUSTOM_URL_KEY, raw);
+        else localStorage.removeItem(CUSTOM_URL_KEY);
+      } catch {}
+      targetSite = resolveTargetSite(raw);
+      updateSyncButtonLabel();
+      statusEl.textContent = `Destination set to ${targetSite.host}.`;
+    });
+  }
+
+  if (btnResetUrl && customUrlInput) {
+    btnResetUrl.addEventListener('click', () => {
+      customUrlInput.value = '';
+      try {
+        localStorage.removeItem(CUSTOM_URL_KEY);
+      } catch {}
+      targetSite = resolveTargetSite('');
+      updateSyncButtonLabel();
+      statusEl.textContent = 'Reset destination to certifleet.org.';
+    });
+  }
 
   btnSyncWeb.addEventListener('click', async () => {
     setBusy(true);
@@ -701,15 +744,13 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
       const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(ships))));
       const hashPayload = `#import=${encodeURIComponent(b64)}`;
 
-      if (chkSyncBoth && chkSyncBoth.checked) {
-        const secondaryOrg = activeOrg.id === 'exoastra' ? ORGS.containmentloss : ORGS.exoastra;
-        statusEl.textContent = `Sent ${ships.length} hulls (${pagesScanned} pages) to Exo Astra + Containment Loss!`;
-        await chrome.tabs.create({ url: `${secondaryOrg.url}${hashPayload}`, active: false });
-        await chrome.tabs.create({ url: `${activeOrg.url}${hashPayload}`, active: true });
-      } else {
-        statusEl.textContent = `Sent ${ships.length} hulls (${pagesScanned} pages) to ${activeOrg.host}!`;
-        await chrome.tabs.create({ url: `${activeOrg.url}${hashPayload}`, active: true });
-      }
+      const pushedGlass = glassConnected ? await pushToLocalGlass(ships) : false;
+
+      statusEl.textContent = pushedGlass
+        ? `Synced ${ships.length} ships (${pagesScanned} pages) to ${targetSite.host} + CertiFleet Glass!`
+        : `Synced ${ships.length} ships (${pagesScanned} pages) to ${targetSite.host}!`;
+
+      await chrome.tabs.create({ url: `${targetSite.url}${hashPayload}`, active: true });
     } catch (err) {
       statusEl.textContent = err.message || 'Scan failed.';
     } finally {
@@ -731,9 +772,9 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
         'ship,custom_name,insurance',
         ...ships.map((s) => [csvEscape(s.name), csvEscape(s.customName), csvEscape(s.insurance)].join(',')),
       ].join('\n');
-      const filename = `${activeOrg.filePrefix}.csv`;
+      const filename = `${targetSite.filePrefix}.csv`;
       downloadFile(filename, csv, 'text/csv;charset=utf-8');
-      statusEl.textContent = `Exported ${ships.length} hulls to ${filename}`;
+      statusEl.textContent = `Exported ${ships.length} ships to ${filename}`;
     } catch (err) {
       statusEl.textContent = err.message || 'Export failed.';
     } finally {
@@ -751,14 +792,14 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
         return;
       }
       recordScanAndRenderDelta(ships);
-      const filename = `${activeOrg.filePrefix}.json`;
+      const filename = `${targetSite.filePrefix}.json`;
       downloadFile(
         filename,
         JSON.stringify(
           {
             exportedAt: new Date().toISOString(),
-            source: 'rsi-hangar-sync',
-            version: '1.2.0',
+            source: 'certifleet-hangar-sync',
+            version: '2.0.0',
             ships,
           },
           null,
@@ -766,7 +807,7 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
         ),
         'application/json;charset=utf-8'
       );
-      statusEl.textContent = `Exported ${ships.length} hulls to ${filename}`;
+      statusEl.textContent = `Exported ${ships.length} ships to ${filename}`;
     } catch (err) {
       statusEl.textContent = err.message || 'Export failed.';
     } finally {
@@ -775,9 +816,11 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   });
 
   try {
-    if (chkSyncBoth && localStorage.getItem(SYNC_BOTH_KEY) === 'true') {
-      chkSyncBoth.checked = true;
+    const savedCustomUrl = localStorage.getItem(CUSTOM_URL_KEY) || '';
+    if (savedCustomUrl && customUrlInput) {
+      customUrlInput.value = savedCustomUrl;
     }
+    targetSite = resolveTargetSite(savedCustomUrl);
     const lastSummaryRaw = localStorage.getItem(LAST_SUMMARY_KEY);
     if (lastSummaryRaw) {
       const lastSummary = JSON.parse(lastSummaryRaw);
@@ -787,16 +830,8 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     }
   } catch {}
 
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === 'containmentloss' || saved === 'exoastra') {
-      selectOrg(saved, true);
-    } else {
-      selectOrg('exoastra', false); // First run: show org picker
-    }
-  } catch {
-    selectOrg('exoastra', false);
-  }
+  updateSyncButtonLabel();
+  probeLocalGlass();
   checkTabState();
 }
 
@@ -805,5 +840,6 @@ if (typeof module !== 'undefined' && module.exports) {
     injectedHangarScanner,
     computeHangarDelta,
     normalizeShipKey,
+    resolveTargetSite,
   };
 }

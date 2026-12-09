@@ -1,12 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Star Signal · RSI Hangar Sync",
-  "version": "1.2.0",
-  "description": "Privately sync your Star Citizen RSI Hangar (hulls, custom names & insurance) to Star Signal or export CSV/JSON. 100% local.",
+  "name": "CertiFleet · Hangar Sync",
+  "version": "2.0.0",
+  "description": "Privately sync your Star Citizen RSI Hangar (ships, custom names & insurance) to certifleet.org and CertiFleet Glass, or export CSV/JSON. 100% local, zero passwords.",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": [
     "https://robertsspaceindustries.com/account/pledges*",
-    "https://robertsspaceindustries.com/*/account/pledges*"
+    "https://robertsspaceindustries.com/*/account/pledges*",
+    "http://127.0.0.1:47110/*",
+    "http://localhost:47110/*"
   ],
   "icons": {
     "16": "icons/icon-16.png",
@@ -15,7 +17,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Star Signal · RSI Hangar Sync",
+    "default_title": "CertiFleet · Hangar Sync",
     "default_icon": {
       "16": "icons/icon-16.png",
       "48": "icons/icon-48.png",

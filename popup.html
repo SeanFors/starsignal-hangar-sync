@@ -1,38 +1,30 @@
 <!doctype html>
-<html lang="en" data-org="exoastra">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Star Signal · RSI Hangar Sync</title>
+    <title>CertiFleet · Hangar Sync</title>
     <style>
-      :root,
-      html[data-org='exoastra'] {
-        --bg: #0c1829;
-        --panel: #0f2036;
-        --border: rgba(239, 232, 214, 0.18);
-        --ink: #efe8d6;
-        --muted: #a6b2c4;
-        --accent: #dcbc6c;
-        --accent-ink: #0c1829;
-        --radius: 8px;
-      }
-      html[data-org='containmentloss'] {
-        --bg: #070809;
-        --panel: #0d1014;
-        --border: #252a32;
-        --ink: #e6e9ec;
-        --muted: #9aa0a6;
-        --accent: #ffd300;
-        --accent-ink: #0a0a0a;
-        --radius: 4px;
+      :root {
+        --bg: #070b12;
+        --panel: #0f172a;
+        --border: rgba(148, 163, 184, 0.22);
+        --ink: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --accent-ink: #070b12;
+        --ok: #10b981;
+        --radius: 10px;
       }
       * { box-sizing: border-box; }
       body {
-        width: 324px;
+        width: 348px;
         margin: 0;
-        padding: 14px;
+        padding: 16px;
         background: var(--bg);
         color: var(--ink);
         font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 14px;
+        line-height: 1.45;
       }
       .header {
         display: flex;
@@ -43,63 +35,53 @@
       }
       h1 {
         margin: 0;
-        font-size: 13.5px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
         color: var(--accent);
-        text-transform: uppercase;
       }
-      .org-pill {
-        padding: 4px 8px;
-        border-radius: var(--radius);
-        border: 1px solid var(--border);
-        background: var(--panel);
-        color: var(--ink);
-        font-size: 11.5px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-      .org-pill:hover {
-        border-color: var(--accent);
-      }
-      .org-switch {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
+      .glass-pill {
+        display: inline-flex;
+        align-items: center;
         gap: 6px;
-        margin-bottom: 12px;
-      }
-      .org-btn {
-        min-height: 32px;
-        padding: 6px 8px;
-        border-radius: var(--radius);
+        padding: 4px 10px;
+        border-radius: 999px;
         border: 1px solid var(--border);
         background: var(--panel);
         color: var(--muted);
         font-size: 12px;
         font-weight: 600;
-        cursor: pointer;
       }
-      .org-btn.active {
-        border-color: var(--accent);
-        color: var(--accent);
-        background: rgba(255, 255, 255, 0.04);
+      .glass-pill.connected {
+        border-color: rgba(16, 185, 129, 0.45);
+        color: var(--ok);
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: var(--muted);
+      }
+      .glass-pill.connected .dot {
+        background: var(--ok);
+        box-shadow: 0 0 8px var(--ok);
       }
       p {
         margin: 0 0 12px 0;
-        font-size: 12.5px;
+        font-size: 13.5px;
         color: var(--muted);
-        line-height: 1.45;
+        line-height: 1.5;
       }
       .btn {
         width: 100%;
-        min-height: 38px;
-        margin-bottom: 8px;
-        padding: 8px 12px;
+        min-height: 42px;
+        margin-bottom: 10px;
+        padding: 10px 14px;
         border-radius: var(--radius);
         border: 1px solid var(--border);
         background: var(--panel);
         color: var(--ink);
-        font-size: 12.5px;
+        font-size: 14px;
         font-weight: 700;
         cursor: pointer;
       }
@@ -112,70 +94,48 @@
         border-color: transparent;
       }
       .btn.primary:hover {
-        filter: brightness(1.06);
+        filter: brightness(1.07);
       }
       .btn:disabled {
         opacity: 0.55;
         cursor: wait;
       }
-      .sync-both {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        margin: 0 0 8px 0;
-        padding: 6px 8px;
-        border-radius: var(--radius);
-        border: 1px solid var(--border);
-        background: rgba(255, 255, 255, 0.02);
-        font-size: 11px;
-        line-height: 1.3;
-        color: var(--muted);
-        cursor: pointer;
-        user-select: none;
-      }
-      .sync-both:hover {
-        border-color: var(--accent);
-        color: var(--ink);
-      }
-      .sync-both input[type='checkbox'] {
-        margin: 0;
-        width: 13px;
-        height: 13px;
-        accent-color: var(--accent);
-        cursor: pointer;
-        flex-shrink: 0;
-      }
-      .sync-both input[type='checkbox']:checked + span {
-        color: var(--ink);
-        font-weight: 600;
-      }
       .delta-card {
-        margin: 0 0 8px 0;
-        padding: 7px 10px;
+        margin: 0 0 10px 0;
+        padding: 9px 12px;
         border-radius: var(--radius);
         background: var(--panel);
         border: 1px solid var(--border);
-        border-left: 3px solid var(--accent);
+        border-left: 3px solid var(--ok);
       }
       .delta-metrics {
-        font-size: 11.5px;
+        font-size: 13px;
         font-weight: 700;
-        color: var(--accent);
-        line-height: 1.35;
+        color: var(--ink);
       }
       .delta-detail {
-        margin-top: 2px;
-        font-size: 10.5px;
+        margin-top: 3px;
+        font-size: 12px;
         color: var(--muted);
-        line-height: 1.35;
+      }
+      #status {
+        margin-top: 2px;
+        padding: 10px 12px;
+        border-radius: var(--radius);
+        background: var(--panel);
+        border: 1px solid var(--border);
+        font-size: 13px;
+        color: var(--muted);
+        line-height: 1.45;
       }
       details {
-        margin-top: 8px;
+        margin-top: 10px;
         border-top: 1px solid var(--border);
-        padding-top: 8px;
+        padding-top: 10px;
       }
       summary {
-        font-size: 12px;
+        font-size: 13px;
+        font-weight: 600;
         color: var(--muted);
         cursor: pointer;
         user-select: none;
@@ -187,59 +147,59 @@
       .row-2 {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 6px;
+        gap: 8px;
         margin-top: 8px;
       }
       .row-2 .btn {
-        min-height: 32px;
-        font-size: 12px;
+        min-height: 36px;
+        font-size: 13px;
         font-weight: 600;
         margin-bottom: 0;
       }
-      #status {
-        margin-top: 2px;
-        padding: 8px 10px;
-        border-radius: var(--radius);
-        background: var(--panel);
-        border: 1px solid var(--border);
+      .custom-box {
+        margin-top: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .custom-box label {
         font-size: 12px;
         color: var(--muted);
-        line-height: 1.4;
+      }
+      .custom-box input[type='url'] {
+        width: 100%;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--ink);
+        font-size: 13px;
       }
       .hidden { display: none !important; }
       .footer {
-        margin-top: 10px;
-        font-size: 11px;
+        margin-top: 12px;
+        font-size: 12px;
         color: var(--muted);
-        opacity: 0.72;
+        opacity: 0.78;
         text-align: center;
       }
     </style>
   </head>
   <body>
     <div class="header">
-      <h1>Hangar Sync</h1>
-      <button id="org-pill" type="button" class="org-pill" title="Switch destination Star Signal org">
-        Exo Astra ▾
-      </button>
-    </div>
-
-    <div id="org-switch" class="org-switch hidden" role="group" aria-label="Destination Star Signal Site">
-      <button id="org-exoastra" type="button" class="org-btn active">Exo Astra</button>
-      <button id="org-containmentloss" type="button" class="org-btn">Containment Loss</button>
+      <h1>CertiFleet · Hangar Sync</h1>
+      <span id="glass-pill" class="glass-pill" title="Automatically syncs to CertiFleet Glass when running on your PC">
+        <span class="dot"></span>
+        <span id="glass-pill-text">Web Only</span>
+      </span>
     </div>
 
     <p id="helper-copy">
-      Sync your RSI <strong>My Hangar</strong> directly to Star Signal — 100% private in your browser.
+      Sync your RSI <strong>My Hangar</strong> privately to <strong>certifleet.org</strong> (and CertiFleet Glass if open) — 100% local in your browser.
     </p>
 
     <button id="btn-open-rsi" type="button" class="btn primary hidden">Open RSI My Hangar ↗</button>
-    <button id="btn-sync-web" type="button" class="btn primary">Sync to starsignal.exoastra.org</button>
-
-    <label id="sync-both-row" class="sync-both" for="chk-sync-both">
-      <input id="chk-sync-both" type="checkbox" />
-      <span>Sync both org sites (Exo Astra + Containment Loss)</span>
-    </label>
+    <button id="btn-sync-web" type="button" class="btn primary">Sync to certifleet.org</button>
 
     <div id="delta-card" class="delta-card hidden" aria-live="polite">
       <div id="delta-metrics" class="delta-metrics"></div>
@@ -256,7 +216,19 @@
       </div>
     </details>
 
-    <div class="footer">v1.2.0 · Zero passwords stored · Local only</div>
+    <details>
+      <summary>▸ Custom / White-Label Site URL</summary>
+      <div class="custom-box">
+        <label for="custom-url-input">Optional: point Hangar Sync at a custom org fleet page (leave blank for certifleet.org).</label>
+        <input id="custom-url-input" type="url" placeholder="https://www.certifleet.org/fleet" />
+        <div class="row-2">
+          <button id="btn-save-url" type="button" class="btn">Save URL</button>
+          <button id="btn-reset-url" type="button" class="btn">Reset Default</button>
+        </div>
+      </div>
+    </details>
+
+    <div class="footer">v2.0.0 · Zero passwords · 100% local</div>
 
     <script src="popup.js"></script>
   </body>
