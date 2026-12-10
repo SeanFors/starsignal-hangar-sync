@@ -5,19 +5,55 @@ const CUSTOM_URL_KEY = 'certifleet:hangar-sync:custom-url';
 const LAST_SCAN_KEY = 'certifleet:hangar-sync:last-scan';
 const LAST_SUMMARY_KEY = 'certifleet:hangar-sync:last-summary';
 
+function validateCustomUrl(rawUrl) {
+  const cleaned = String(rawUrl || '').trim();
+  if (!cleaned) {
+    return { valid: true, url: '' };
+  }
+  let parsed;
+  try {
+    parsed = new URL(cleaned);
+  } catch {
+    return { valid: false, error: 'Invalid URL — enter a full address starting with https:// or http://' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { valid: false, error: 'Invalid URL — protocol must be https:// or http://' };
+  }
+  const host = String(parsed.hostname || '');
+  const validHost =
+    host === 'localhost' ||
+    /^\[[0-9a-f:]+\]$/i.test(host) ||
+    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(host);
+  if (!validHost) {
+    return {
+      valid: false,
+      error: 'Invalid hostname — enter a valid domain (e.g. https://www.certifleet.org/fleet).',
+    };
+  }
+  return {
+    valid: true,
+    url: parsed.toString().replace(/#.*$/, ''),
+    parsed,
+  };
+}
+
+function getExtensionVersion() {
+  try {
+    const version = typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version;
+    if (version) return String(version);
+  } catch {}
+  return '2.1.0';
+}
+
 function resolveTargetSite(rawCustomUrl) {
-  const cleaned = String(rawCustomUrl || '').trim();
-  if (cleaned) {
-    try {
-      const parsed = new URL(cleaned);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        return {
-          url: parsed.toString().replace(/#.*$/, ''),
-          host: parsed.hostname.replace(/^www\./, ''),
-          filePrefix: parsed.hostname.replace(/^www\./, '').replace(/[^a-z0-9]+/gi, '-') + '-fleet',
-        };
-      }
-    } catch {}
+  const checked = validateCustomUrl(rawCustomUrl);
+  if (checked.valid && checked.url && checked.parsed) {
+    const host = checked.parsed.hostname.replace(/^www\./, '');
+    return {
+      url: checked.url,
+      host,
+      filePrefix: host.replace(/[^a-z0-9]+/gi, '-') + '-fleet',
+    };
   }
   return {
     url: DEFAULT_SITE_URL,
@@ -52,23 +88,26 @@ function computeHangarDelta(ships, previousNames) {
   let removedCount = 0;
 
   if (Array.isArray(previousNames)) {
-    const prevKeys = new Set(
-      previousNames
-        .map((n) => (typeof n === 'string' ? n : n?.name || ''))
-        .map(normalizeShipKey)
-        .filter(Boolean)
-    );
-    const currKeys = new Set();
+    const prevCounts = new Map();
+    for (const entry of previousNames) {
+      const k = normalizeShipKey(typeof entry === 'string' ? entry : entry?.name || '');
+      if (!k) continue;
+      prevCounts.set(k, (prevCounts.get(k) || 0) + 1);
+    }
+
     for (const ship of ships) {
       const k = normalizeShipKey(ship.name);
       if (!k) continue;
-      currKeys.add(k);
-      if (!prevKeys.has(k)) {
+      const remaining = prevCounts.get(k) || 0;
+      if (remaining > 0) {
+        prevCounts.set(k, remaining - 1);
+      } else {
         addedNames.push(ship.name);
       }
     }
-    for (const pk of prevKeys) {
-      if (!currKeys.has(pk)) removedCount++;
+
+    for (const remaining of prevCounts.values()) {
+      if (remaining > 0) removedCount += remaining;
     }
 
     if (addedNames.length > 0 && removedCount > 0) {
@@ -512,43 +551,171 @@ async function injectedHangarScanner(overrideDocs) {
     }
   };
 
+  const MAX_PAGES = 50;
+
+  const detectAuthRequired = (doc, pageUrl = '') => {
+    if (/(?:\/|^)(?:signin|sign-in|login|log-in|auth|connect)(?:[/?#]|$)/i.test(String(pageUrl || ''))) {
+      return true;
+    }
+    if (!doc) return false;
+    const hasEmptyHangarNotice = Boolean(
+      doc.querySelector('.list-items .empty, .empy-list, .empty-list, .no-results')
+    );
+    const hasSignOutLink = Boolean(
+      doc.querySelector('a[href*="signout" i], a[href*="logout" i], .js-signout, .sign-out')
+    );
+    const bodyText = String(doc.body?.textContent || '').replace(/\s+/g, ' ').trim();
+    if (hasEmptyHangarNotice || /\b(?:you have no pledges|no pledges found|your hangar is empty)\b/i.test(bodyText)) {
+      return false;
+    }
+    const hasLoginForm = Boolean(
+      doc.querySelector(
+        'input[type="password"], form[action*="signin" i], form[action*="login" i], form[action*="auth" i], .js-signin-form, .signin-form, #signin-form'
+      )
+    );
+    if (hasLoginForm && !hasSignOutLink) {
+      return true;
+    }
+    const titleText = String(doc.title || '').trim();
+    if (/\b(?:sign\s*in|log\s*in)\b/i.test(titleText) && !hasSignOutLink) {
+      return true;
+    }
+    if (
+      !hasSignOutLink &&
+      /\b(?:sign\s+in\s+to\s+(?:your\s+)?(?:rsi|roberts\s+space\s+industries|account)|please\s+sign\s+in|log\s+in\s+to\s+continue|two[-\s]?step\s+authentication)\b/i.test(
+        bodyText
+      )
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   if (overrideDocs) {
     const docs = Array.isArray(overrideDocs) ? overrideDocs : [overrideDocs];
-    for (const d of docs) {
-      mergeEntries(extractFromDoc(d).entries);
+    let totalBlocks = 0;
+    let prevSignature = '';
+    let pagesScanned = 0;
+    let truncated = false;
+    let authRequired = false;
+
+    for (let idx = 0; idx < docs.length && idx < MAX_PAGES; idx++) {
+      const pageResult = extractFromDoc(docs[idx]);
+      if (pageResult.rawBlockCount === 0 && pageResult.entries.length === 0) {
+        if (detectAuthRequired(docs[idx])) authRequired = true;
+        if (idx === 0) pagesScanned = 1;
+        break;
+      }
+      if (idx > 0 && pageResult.pageSignature && pageResult.pageSignature === prevSignature) {
+        break;
+      }
+      totalBlocks += pageResult.rawBlockCount;
+      mergeEntries(pageResult.entries);
+      prevSignature = pageResult.pageSignature;
+      pagesScanned = idx + 1;
+      if (idx + 1 === MAX_PAGES) {
+        truncated = true;
+      }
     }
-    return { ships: Array.from(mergedByKey.values()), pagesScanned: docs.length };
+
+    if (mergedByKey.size > 0) {
+      authRequired = false;
+    } else if (totalBlocks === 0 && !authRequired && docs.some((d) => detectAuthRequired(d))) {
+      authRequired = true;
+    }
+
+    return {
+      ships: Array.from(mergedByKey.values()),
+      pagesScanned: pagesScanned || docs.length,
+      totalBlocks,
+      authRequired,
+      truncated,
+    };
   }
+
+  const alreadyOnPage1 =
+    !window.location.search || /[?&]page=1(&|$)/.test(window.location.search);
 
   const initial = extractFromDoc(document);
   mergeEntries(initial.entries);
 
-  let pagesScanned = 1;
-  let prevSignature = '';
+  let totalBlocks = alreadyOnPage1 ? initial.rawBlockCount : 0;
+  let pagesScanned = alreadyOnPage1 ? 1 : 0;
+  let prevSignature = alreadyOnPage1 ? initial.pageSignature : '';
+  let authRequired = false;
+  let truncated = false;
   const basePath = window.location.pathname.replace(/\/$/, '');
 
-  for (let page = 1; page <= 50; page++) {
-    const resp = await fetch(`${basePath}?page=${page}`, { credentials: 'include' });
-    if (!resp.ok) break;
-    const html = await resp.text();
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const pageResult = extractFromDoc(doc);
-    if (pageResult.rawBlockCount === 0 && pageResult.entries.length === 0) break;
-    if (page > 1 && pageResult.pageSignature && pageResult.pageSignature === prevSignature) break;
-    mergeEntries(pageResult.entries);
-    prevSignature = pageResult.pageSignature;
-    pagesScanned = page;
+  const shouldFetchPages = !(
+    alreadyOnPage1 &&
+    initial.rawBlockCount === 0 &&
+    initial.entries.length === 0
+  );
+
+  if (shouldFetchPages) {
+    const startPage = alreadyOnPage1 ? 2 : 1;
+    for (let page = startPage; page <= MAX_PAGES; page++) {
+      const resp = await fetch(`${basePath}?page=${page}`, { credentials: 'include' });
+      if (!resp.ok) {
+        if (resp.status === 401 || resp.status === 403) {
+          authRequired = true;
+        }
+        break;
+      }
+      if (detectAuthRequired(null, resp.url)) {
+        authRequired = true;
+        break;
+      }
+      const html = await resp.text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const pageResult = extractFromDoc(doc);
+      if (pageResult.rawBlockCount === 0 && pageResult.entries.length === 0) {
+        if (detectAuthRequired(doc, resp.url)) {
+          authRequired = true;
+        }
+        break;
+      }
+      if (page > 1 && pageResult.pageSignature && pageResult.pageSignature === prevSignature) {
+        break;
+      }
+      totalBlocks += pageResult.rawBlockCount;
+      mergeEntries(pageResult.entries);
+      prevSignature = pageResult.pageSignature;
+      pagesScanned = page;
+      if (page === MAX_PAGES) {
+        truncated = true;
+      }
+    }
   }
 
-  return { ships: Array.from(mergedByKey.values()), pagesScanned };
+  if (!alreadyOnPage1 && pagesScanned === 0) {
+    totalBlocks = initial.rawBlockCount;
+    pagesScanned = 1;
+  }
+
+  if (mergedByKey.size > 0) {
+    authRequired = false;
+  } else if (totalBlocks === 0 && !authRequired && detectAuthRequired(document, window.location.href)) {
+    authRequired = true;
+  }
+
+  return {
+    ships: Array.from(mergedByKey.values()),
+    pagesScanned,
+    totalBlocks,
+    authRequired,
+    truncated,
+  };
 }
 
 if (typeof document !== 'undefined' && document.getElementById('status')) {
   const statusEl = document.getElementById('status');
   const btnSyncWeb = document.getElementById('btn-sync-web');
   const btnOpenRsi = document.getElementById('btn-open-rsi');
+  const btnRetryGlass = document.getElementById('btn-retry-glass');
   const btnCsv = document.getElementById('btn-csv');
   const btnJson = document.getElementById('btn-json');
+  const exportHintEl = document.getElementById('export-hint');
   const glassPill = document.getElementById('glass-pill');
   const glassPillText = document.getElementById('glass-pill-text');
   const deltaCard = document.getElementById('delta-card');
@@ -557,9 +724,51 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   const customUrlInput = document.getElementById('custom-url-input');
   const btnSaveUrl = document.getElementById('btn-save-url');
   const btnResetUrl = document.getElementById('btn-reset-url');
+  const versionEl = document.getElementById('ext-version');
 
   let glassConnected = false;
+  let isOnHangar = false;
+  let isBusy = false;
+  let lastScannedShips = null;
+  let lastScanMeta = null;
   let targetSite = resolveTargetSite('');
+
+  if (versionEl) {
+    versionEl.textContent = `v${getExtensionVersion()}`;
+  }
+
+  function setStatus(message, tone = 'info') {
+    statusEl.textContent = message;
+    statusEl.classList.remove('status-warn', 'status-error', 'status-ok');
+    if (tone === 'warn') statusEl.classList.add('status-warn');
+    else if (tone === 'error') statusEl.classList.add('status-error');
+    else if (tone === 'ok') statusEl.classList.add('status-ok');
+  }
+
+  function syncControlStates() {
+    btnSyncWeb.disabled = isBusy || !isOnHangar;
+    btnSyncWeb.classList.toggle('is-busy', isBusy);
+    btnCsv.disabled = isBusy || !isOnHangar;
+    btnCsv.classList.toggle('is-busy', isBusy);
+    btnJson.disabled = isBusy || !isOnHangar;
+    btnJson.classList.toggle('is-busy', isBusy);
+    if (btnRetryGlass) {
+      btnRetryGlass.disabled = isBusy;
+      btnRetryGlass.classList.toggle('is-busy', isBusy);
+    }
+    if (exportHintEl) {
+      exportHintEl.classList.toggle('hidden', isOnHangar);
+    }
+  }
+
+  function updateGlassIndicator(connected, offlineLabel = 'Web Only') {
+    glassConnected = Boolean(connected);
+    if (glassPill && glassPillText) {
+      glassPill.classList.toggle('connected', glassConnected);
+      glassPillText.textContent = glassConnected ? 'Glass Connected' : offlineLabel;
+    }
+    updateSyncButtonLabel();
+  }
 
   function updateSyncButtonLabel() {
     btnSyncWeb.textContent = glassConnected
@@ -610,30 +819,26 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   }
 
   function setBusy(busy) {
-    btnSyncWeb.disabled = busy;
-    btnCsv.disabled = busy;
-    btnJson.disabled = busy;
+    isBusy = Boolean(busy);
+    syncControlStates();
   }
 
   async function probeLocalGlass() {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1200);
+    let connected = false;
     try {
       const res = await fetch(`${GLASS_LOCAL_BASE}/api/snapshot`, {
         method: 'GET',
         signal: controller.signal,
       });
-      glassConnected = res.ok;
+      connected = res.ok;
     } catch {
-      glassConnected = false;
+      connected = false;
     } finally {
       clearTimeout(timer);
     }
-    if (glassPill && glassPillText) {
-      glassPill.classList.toggle('connected', glassConnected);
-      glassPillText.textContent = glassConnected ? 'Glass Connected' : 'Web Only';
-    }
-    updateSyncButtonLabel();
+    updateGlassIndicator(connected);
     return glassConnected;
   }
 
@@ -670,17 +875,43 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     );
   }
 
+  function describeEmptyScan(scanResult) {
+    if (scanResult?.authRequired) {
+      return {
+        message: 'RSI sign-in required — sign in to your RSI account, reload My Hangar, and try again.',
+        tone: 'error',
+      };
+    }
+    if (scanResult?.totalBlocks > 0) {
+      const count = scanResult.totalBlocks;
+      return {
+        message: `Scanned ${count} ${count === 1 ? 'pledge' : 'pledges'}, but no ships were found (only non-ship items such as paints, flair, or upgrades).`,
+        tone: 'warn',
+      };
+    }
+    return {
+      message: 'Your RSI My Hangar appears empty — no ship pledges were found.',
+      tone: 'warn',
+    };
+  }
+
   async function checkTabState() {
     try {
       const tab = await getActiveTab();
-      const onHangar = isRsiHangarUrl(tab?.url);
-      btnOpenRsi.classList.toggle('hidden', onHangar);
-      btnSyncWeb.classList.toggle('hidden', !onHangar);
-      statusEl.textContent = onHangar
-        ? 'RSI My Hangar detected — click Sync above.'
-        : 'Step 1: Open your RSI My Hangar page, then click this icon again to sync.';
+      isOnHangar = isRsiHangarUrl(tab?.url);
+      btnOpenRsi.classList.toggle('hidden', isOnHangar);
+      btnSyncWeb.classList.toggle('hidden', !isOnHangar);
+      syncControlStates();
+      setStatus(
+        isOnHangar
+          ? 'RSI My Hangar detected — click Sync above.'
+          : 'Step 1: Open your RSI My Hangar page, then click this icon again to sync.',
+        'info'
+      );
     } catch {
-      statusEl.textContent = 'Open robertsspaceindustries.com/account/pledges first.';
+      isOnHangar = false;
+      syncControlStates();
+      setStatus('Open robertsspaceindustries.com/account/pledges first.', 'info');
     }
   }
 
@@ -695,7 +926,15 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
       func: injectedHangarScanner,
     });
 
-    return result || { ships: [], pagesScanned: 0 };
+    return (
+      result || {
+        ships: [],
+        pagesScanned: 0,
+        totalBlocks: 0,
+        authRequired: false,
+        truncated: false,
+      }
+    );
   }
 
   function downloadFile(filename, content, mime) {
@@ -717,19 +956,30 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   });
 
   if (btnSaveUrl && customUrlInput) {
-    btnSaveUrl.addEventListener('click', () => {
+    const saveCustomUrl = () => {
       const raw = customUrlInput.value.trim();
-      if (raw && !/^https?:\/\//i.test(raw)) {
-        statusEl.textContent = 'Please enter a full URL starting with https://';
+      const validation = validateCustomUrl(raw);
+      if (!validation.valid) {
+        setStatus(validation.error, 'error');
+        customUrlInput.focus();
         return;
       }
       try {
-        if (raw) localStorage.setItem(CUSTOM_URL_KEY, raw);
+        if (validation.url) localStorage.setItem(CUSTOM_URL_KEY, validation.url);
         else localStorage.removeItem(CUSTOM_URL_KEY);
       } catch {}
-      targetSite = resolveTargetSite(raw);
+      customUrlInput.value = validation.url;
+      targetSite = resolveTargetSite(validation.url);
       updateSyncButtonLabel();
-      statusEl.textContent = `Destination set to ${targetSite.host}.`;
+      setStatus(`Destination set to ${targetSite.host}.`, 'ok');
+    };
+
+    btnSaveUrl.addEventListener('click', saveCustomUrl);
+    customUrlInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        saveCustomUrl();
+      }
     });
   }
 
@@ -741,34 +991,100 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
       } catch {}
       targetSite = resolveTargetSite('');
       updateSyncButtonLabel();
-      statusEl.textContent = 'Reset destination to certifleet.org.';
+      setStatus('Reset destination to certifleet.org.', 'ok');
+    });
+  }
+
+  if (btnRetryGlass) {
+    btnRetryGlass.addEventListener('click', async () => {
+      if (!Array.isArray(lastScannedShips) || lastScannedShips.length === 0) {
+        btnRetryGlass.classList.add('hidden');
+        setStatus('Click Sync above to scan your RSI Hangar first.', 'info');
+        return;
+      }
+      setBusy(true);
+      setStatus('Retrying local Glass sync…', 'info');
+      try {
+        const pushed = await pushToLocalGlass(lastScannedShips);
+        if (pushed) {
+          updateGlassIndicator(true);
+          btnRetryGlass.classList.add('hidden');
+          const truncNote = lastScanMeta?.truncated
+            ? ' Note: 50-page scan cap was reached; some pledges may be omitted.'
+            : '';
+          setStatus(
+            `Synced ${lastScannedShips.length} ships to local Glass!${truncNote}`,
+            lastScanMeta?.truncated ? 'warn' : 'ok'
+          );
+        } else {
+          updateGlassIndicator(false, 'Glass Offline');
+          btnRetryGlass.classList.remove('hidden');
+          setStatus(
+            'Local Glass still did not respond on 127.0.0.1:47110. Make sure Glass is running and click Retry Glass Sync.',
+            'warn'
+          );
+        }
+      } finally {
+        setBusy(false);
+      }
     });
   }
 
   btnSyncWeb.addEventListener('click', async () => {
     setBusy(true);
-    statusEl.textContent = 'Scanning RSI Hangar pages…';
+    if (btnRetryGlass) btnRetryGlass.classList.add('hidden');
+    setStatus('Scanning RSI Hangar pages…', 'info');
     try {
-      const { ships, pagesScanned } = await scanActiveHangarTab();
+      const scanResult = await scanActiveHangarTab();
+      const { ships, pagesScanned, truncated } = scanResult;
       if (ships.length === 0) {
-        statusEl.textContent = 'No ship pledges found — make sure you are signed in to RSI My Hangar.';
+        const emptyInfo = describeEmptyScan(scanResult);
+        setStatus(emptyInfo.message, emptyInfo.tone);
         return;
       }
 
+      lastScannedShips = ships;
+      lastScanMeta = { pagesScanned, truncated: Boolean(truncated) };
       recordScanAndRenderDelta(ships);
 
       const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(ships))));
       const hashPayload = `#import=${encodeURIComponent(b64)}`;
 
-      const pushedGlass = glassConnected ? await pushToLocalGlass(ships) : false;
+      const attemptedGlass = glassConnected;
+      const pushedGlass = attemptedGlass ? await pushToLocalGlass(ships) : false;
+      const glassFailed = attemptedGlass && !pushedGlass;
+      const pageLabel = `${pagesScanned} ${pagesScanned === 1 ? 'page' : 'pages'}`;
+      const truncSuffix = truncated
+        ? ' Warning: 50-page scan limit reached — some pledges may not be included.'
+        : '';
 
-      statusEl.textContent = pushedGlass
-        ? `Synced ${ships.length} ships (${pagesScanned} pages) to ${targetSite.host} + CertiFleet Glass!`
-        : `Synced ${ships.length} ships (${pagesScanned} pages) to ${targetSite.host}!`;
-
-      await chrome.tabs.create({ url: `${targetSite.url}${hashPayload}`, active: true });
+      if (glassFailed) {
+        updateGlassIndicator(false, 'Glass Offline');
+        if (btnRetryGlass) btnRetryGlass.classList.remove('hidden');
+        setStatus(
+          `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host} (opened in background tab), but local Glass failed to respond. Start Glass and click "Retry Glass Sync".${truncSuffix}`,
+          'warn'
+        );
+        await chrome.tabs.create({ url: `${targetSite.url}${hashPayload}`, active: false });
+      } else if (truncated) {
+        setStatus(
+          pushedGlass
+            ? `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host} + Glass (opened in background tab).${truncSuffix}`
+            : `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host} (opened in background tab).${truncSuffix}`,
+          'warn'
+        );
+        await chrome.tabs.create({ url: `${targetSite.url}${hashPayload}`, active: false });
+      } else {
+        setStatus(
+          pushedGlass
+            ? `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host} + Glass!`
+            : `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host}!`,
+          'ok'
+        );
+        await chrome.tabs.create({ url: `${targetSite.url}${hashPayload}`, active: true });
+      }
     } catch (err) {
-      statusEl.textContent = err.message || 'Scan failed.';
+      setStatus(err.message || 'Scan failed.', 'error');
     } finally {
       setBusy(false);
     }
@@ -776,11 +1092,13 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
 
   btnCsv.addEventListener('click', async () => {
     setBusy(true);
-    statusEl.textContent = 'Scanning RSI Hangar pages…';
+    setStatus('Scanning RSI Hangar pages…', 'info');
     try {
-      const { ships } = await scanActiveHangarTab();
+      const scanResult = await scanActiveHangarTab();
+      const { ships, truncated } = scanResult;
       if (ships.length === 0) {
-        statusEl.textContent = 'No ship pledges found — make sure you are signed in to RSI My Hangar.';
+        const emptyInfo = describeEmptyScan(scanResult);
+        setStatus(emptyInfo.message, emptyInfo.tone);
         return;
       }
       recordScanAndRenderDelta(ships);
@@ -790,9 +1108,16 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
       ].join('\n');
       const filename = `${targetSite.filePrefix}.csv`;
       downloadFile(filename, csv, 'text/csv;charset=utf-8');
-      statusEl.textContent = `Exported ${ships.length} ships to ${filename}`;
+      if (truncated) {
+        setStatus(
+          `Exported ${ships.length} ships to ${filename}. Warning: 50-page scan limit reached — some pledges may not be included.`,
+          'warn'
+        );
+      } else {
+        setStatus(`Exported ${ships.length} ships to ${filename}`, 'ok');
+      }
     } catch (err) {
-      statusEl.textContent = err.message || 'Export failed.';
+      setStatus(err.message || 'Export failed.', 'error');
     } finally {
       setBusy(false);
     }
@@ -800,11 +1125,13 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
 
   btnJson.addEventListener('click', async () => {
     setBusy(true);
-    statusEl.textContent = 'Scanning RSI Hangar pages…';
+    setStatus('Scanning RSI Hangar pages…', 'info');
     try {
-      const { ships } = await scanActiveHangarTab();
+      const scanResult = await scanActiveHangarTab();
+      const { ships, truncated } = scanResult;
       if (ships.length === 0) {
-        statusEl.textContent = 'No ship pledges found — make sure you are signed in to RSI My Hangar.';
+        const emptyInfo = describeEmptyScan(scanResult);
+        setStatus(emptyInfo.message, emptyInfo.tone);
         return;
       }
       recordScanAndRenderDelta(ships);
@@ -815,7 +1142,7 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
           {
             exportedAt: new Date().toISOString(),
             source: 'certifleet-hangar-sync',
-            version: '2.0.0',
+            version: getExtensionVersion(),
             ships,
           },
           null,
@@ -823,13 +1150,131 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
         ),
         'application/json;charset=utf-8'
       );
-      statusEl.textContent = `Exported ${ships.length} ships to ${filename}`;
+      if (truncated) {
+        setStatus(
+          `Exported ${ships.length} ships to ${filename}. Warning: 50-page scan limit reached — some pledges may not be included.`,
+          'warn'
+        );
+      } else {
+        setStatus(`Exported ${ships.length} ships to ${filename}`, 'ok');
+      }
     } catch (err) {
-      statusEl.textContent = err.message || 'Export failed.';
+      setStatus(err.message || 'Export failed.', 'error');
     } finally {
       setBusy(false);
     }
   });
+
+  function initGamepadNavigation() {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+
+    let rafId = 0;
+    let prevDir = 0;
+    let prevA = false;
+    let prevB = false;
+    let lastNavAt = 0;
+
+    const getFocusableControls = () =>
+      Array.from(document.querySelectorAll('button, summary, input[type="url"]')).filter((el) => {
+        if (el.disabled) return false;
+        if (el.classList.contains('hidden') || el.closest('.hidden')) return false;
+        const parentDetails = el.closest('details');
+        if (parentDetails && !parentDetails.open && el.tagName !== 'SUMMARY') return false;
+        if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return false;
+        return true;
+      });
+
+    const moveFocus = (delta) => {
+      const controls = getFocusableControls();
+      if (controls.length === 0) return;
+      const idx = controls.indexOf(document.activeElement);
+      const nextIdx =
+        idx === -1
+          ? delta > 0
+            ? 0
+            : controls.length - 1
+          : (idx + delta + controls.length) % controls.length;
+      const target = controls[nextIdx];
+      target.focus();
+      if (typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ block: 'nearest' });
+      }
+    };
+
+    const getActiveGamepad = () => {
+      try {
+        const pads = navigator.getGamepads();
+        if (!pads) return null;
+        for (const pad of pads) {
+          if (pad && pad.connected) return pad;
+        }
+      } catch {}
+      return null;
+    };
+
+    const poll = (now) => {
+      const pad = getActiveGamepad();
+      if (!pad) {
+        rafId = 0;
+        prevDir = 0;
+        prevA = false;
+        prevB = false;
+        return;
+      }
+
+      const upPressed = Boolean(pad.buttons?.[12]?.pressed) || (pad.axes?.[1] ?? 0) < -0.55;
+      const downPressed = Boolean(pad.buttons?.[13]?.pressed) || (pad.axes?.[1] ?? 0) > 0.55;
+      const dir = upPressed && !downPressed ? -1 : downPressed && !upPressed ? 1 : 0;
+
+      if (dir !== 0 && (dir !== prevDir || now - lastNavAt >= 240)) {
+        moveFocus(dir);
+        lastNavAt = now;
+      }
+      prevDir = dir;
+
+      const aPressed = Boolean(pad.buttons?.[0]?.pressed);
+      if (aPressed && !prevA) {
+        const controls = getFocusableControls();
+        const active = document.activeElement;
+        if (!controls.includes(active)) {
+          if (controls[0]) controls[0].focus();
+        } else if (active.tagName === 'BUTTON' || active.tagName === 'SUMMARY') {
+          active.click();
+        } else if (active.tagName === 'INPUT') {
+          active.focus();
+        }
+      }
+      prevA = aPressed;
+
+      const bPressed = Boolean(pad.buttons?.[1]?.pressed);
+      if (bPressed && !prevB) {
+        window.close();
+        return;
+      }
+      prevB = bPressed;
+
+      rafId = requestAnimationFrame(poll);
+    };
+
+    const startPolling = () => {
+      if (!rafId && getActiveGamepad()) {
+        rafId = requestAnimationFrame(poll);
+      }
+    };
+
+    window.addEventListener('gamepadconnected', startPolling);
+    window.addEventListener('gamepaddisconnected', () => {
+      if (rafId && !getActiveGamepad()) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    });
+    window.addEventListener('unload', () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    });
+
+    startPolling();
+  }
 
   try {
     const savedCustomUrl = localStorage.getItem(CUSTOM_URL_KEY) || '';
@@ -847,8 +1292,10 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   } catch {}
 
   updateSyncButtonLabel();
+  syncControlStates();
   probeLocalGlass();
   checkTabState();
+  initGamepadNavigation();
 }
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -857,5 +1304,7 @@ if (typeof module !== 'undefined' && module.exports) {
     computeHangarDelta,
     normalizeShipKey,
     resolveTargetSite,
+    validateCustomUrl,
+    getExtensionVersion,
   };
 }

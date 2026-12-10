@@ -7,6 +7,8 @@
   "host_permissions": [
     "https://robertsspaceindustries.com/account/pledges*",
     "https://robertsspaceindustries.com/*/account/pledges*",
+    "https://www.robertsspaceindustries.com/account/pledges*",
+    "https://www.robertsspaceindustries.com/*/account/pledges*",
     "http://127.0.0.1:47110/*",
     "http://localhost:47110/*"
   ],

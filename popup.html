@@ -7,12 +7,14 @@
       :root {
         --bg: #181b20;
         --panel: #20242b;
-        --border: rgba(255, 255, 255, 0.12);
+        --border: rgba(255, 255, 255, 0.14);
+        --border-interactive: rgba(255, 255, 255, 0.34);
         --ink: #f3f4f6;
         --muted: #9ca3af;
         --accent: #ff9f1c;
         --accent-ink: #14161a;
         --ok: #34d399;
+        --warn: #fbbf24;
         --radius: 10px;
       }
       * { box-sizing: border-box; }
@@ -91,14 +93,14 @@
         margin-bottom: 10px;
         padding: 10px 14px;
         border-radius: var(--radius);
-        border: 1px solid var(--border);
+        border: 1px solid var(--border-interactive);
         background: var(--panel);
         color: var(--ink);
         font-size: 14px;
         font-weight: 700;
         cursor: pointer;
       }
-      .btn:hover {
+      .btn:hover:not(:disabled) {
         border-color: var(--accent);
       }
       .btn.primary {
@@ -106,12 +108,44 @@
         color: var(--accent-ink);
         border-color: transparent;
       }
-      .btn.primary:hover {
+      .btn.primary:hover:not(:disabled) {
         filter: brightness(1.07);
       }
+      .btn.warning {
+        margin-top: 8px;
+        margin-bottom: 2px;
+        background: #3d2c14;
+        color: #fde68a;
+        border-color: rgba(251, 191, 36, 0.65);
+      }
+      .btn.warning:hover:not(:disabled) {
+        background: #4a3518;
+        border-color: var(--warn);
+      }
       .btn:disabled {
-        opacity: 0.55;
+        background: #232830;
+        color: #b8c0cc;
+        border-color: rgba(255, 255, 255, 0.22);
+        opacity: 1;
+        cursor: not-allowed;
+      }
+      .btn.primary:disabled {
+        background: #2b323d;
+        color: #cbd5e1;
+        border-color: rgba(255, 255, 255, 0.24);
+        opacity: 1;
+        cursor: not-allowed;
+      }
+      .btn.is-busy,
+      .btn:disabled.is-busy,
+      .btn.primary:disabled.is-busy {
         cursor: wait;
+      }
+      .btn:focus-visible,
+      summary:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
       }
       .delta-card {
         margin: 0 0 10px 0;
@@ -141,21 +175,60 @@
         color: var(--muted);
         line-height: 1.45;
       }
+      #status.status-warn {
+        background: #2d2417;
+        border-color: rgba(251, 191, 36, 0.55);
+        border-left: 3px solid var(--warn);
+        color: #fcd34d;
+      }
+      #status.status-error {
+        background: #2e1d20;
+        border-color: rgba(248, 113, 113, 0.55);
+        border-left: 3px solid #f87171;
+        color: #fca5a5;
+      }
+      #status.status-ok {
+        border-left: 3px solid var(--ok);
+        color: #a7f3d0;
+      }
       details {
         margin-top: 10px;
         border-top: 1px solid var(--border);
         padding-top: 10px;
       }
       summary {
+        display: flex;
+        align-items: center;
+        gap: 6px;
         font-size: 13px;
         font-weight: 600;
         color: var(--muted);
         cursor: pointer;
         user-select: none;
         list-style: none;
+        border-radius: 6px;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary::before {
+        content: '▸';
+        display: inline-block;
+        font-size: 11px;
+        line-height: 1;
+        transition: transform 0.16s ease;
+      }
+      details[open] > summary::before {
+        transform: rotate(90deg);
       }
       summary:hover {
         color: var(--ink);
+      }
+      .export-hint {
+        margin: 8px 0 0 0;
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.4;
       }
       .row-2 {
         display: grid;
@@ -183,7 +256,7 @@
         width: 100%;
         padding: 8px 10px;
         border-radius: 8px;
-        border: 1px solid var(--border);
+        border: 1px solid var(--border-interactive);
         background: var(--panel);
         color: var(--ink);
         font-size: 13px;
@@ -193,7 +266,6 @@
         margin-top: 12px;
         font-size: 12px;
         color: var(--muted);
-        opacity: 0.78;
         text-align: center;
       }
     </style>
@@ -236,18 +308,20 @@
       <div id="delta-detail" class="delta-detail hidden"></div>
     </div>
 
-    <div id="status">Checking active tab…</div>
+    <div id="status" role="status" aria-live="polite">Checking active tab…</div>
+    <button id="btn-retry-glass" type="button" class="btn warning hidden">Retry Glass Sync</button>
 
     <details>
-      <summary>▸ Export file (CSV / JSON)</summary>
+      <summary>Export file (CSV / JSON)</summary>
+      <p id="export-hint" class="export-hint">Open your RSI My Hangar page to enable CSV and JSON exports.</p>
       <div class="row-2">
-        <button id="btn-csv" type="button" class="btn">Export CSV</button>
-        <button id="btn-json" type="button" class="btn">Export JSON</button>
+        <button id="btn-csv" type="button" class="btn" disabled>Export CSV</button>
+        <button id="btn-json" type="button" class="btn" disabled>Export JSON</button>
       </div>
     </details>
 
     <details>
-      <summary>▸ Custom / White-Label Site URL</summary>
+      <summary>Custom / White-Label Site URL</summary>
       <div class="custom-box">
         <label for="custom-url-input">Optional: point Hangar Sync at a custom org fleet page (leave blank for certifleet.org).</label>
         <input id="custom-url-input" type="url" placeholder="https://www.certifleet.org/fleet" />
@@ -258,7 +332,7 @@
       </div>
     </details>
 
-    <div class="footer">v2.0.0 · Zero passwords · 100% local</div>
+    <div class="footer"><span id="ext-version">v2.1.0</span> · Zero passwords · 100% local</div>
 
     <script src="popup.js"></script>
   </body>

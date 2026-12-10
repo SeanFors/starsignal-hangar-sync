@@ -1,8 +1,10 @@
-# Privacy Policy — Star Signal · RSI Hangar Sync
+# Privacy Policy — CertiFleet · Hangar Sync
 
-**Star Signal · RSI Hangar Sync** runs 100% locally inside your browser.
+**CertiFleet · Hangar Sync** (and white-label builds such as **Exo Astra · Hangar Sync**) runs 100% locally inside your browser.
 
-- **No credentials collected:** The extension never asks for, reads, or stores your RSI username, password, or authentication cookies. It only reads the pledge titles rendered on `https://robertsspaceindustries.com/account/pledges` when you explicitly click Sync or Export.
-- **No external servers or analytics:** No data is transmitted to any third-party server, telemetry service, or database.
-- **URL fragment hand-off:** When you click Sync, your pledge titles are encoded into the `#import=` URL hash fragment and opened locally on `starsignal.exoastra.org/fleet` or `starsignal.containmentloss.com/fleet`. Hash fragments are never transmitted in HTTP requests to the web host and are stored solely in your browser's `localStorage`.
-- **Minimal permissions:** The extension requests only `activeTab`, `scripting`, and host access to `https://robertsspaceindustries.com/account/pledges*`.
+- **No credentials collected:** The extension never asks for, reads, or stores your RSI username, password, or authentication cookies. It only reads the pledge titles, custom ship names, insurance badges, and pledge IDs rendered on `https://robertsspaceindustries.com/account/pledges` (and localized or `www.` equivalents) when you explicitly click Sync or Export.
+- **No remote servers or analytics:** No data is transmitted to any remote server, telemetry service, analytics provider, or third-party database.
+- **URL fragment hand-off (`certifleet.org`):** When you click Sync, your scanned fleet snapshot is encoded into the `#import=` URL hash fragment and opened locally on `https://www.certifleet.org/fleet` (or your configured custom/white-label fleet page, such as `https://starsignal.exoastra.org/fleet`). URL hash fragments are never transmitted in HTTP requests to the web host and are stored solely in your browser's `localStorage`.
+- **Optional local CertiFleet Glass hand-off:** When you open the extension popup, it probes loopback `http://127.0.0.1:47110/api/snapshot` to check whether the optional **CertiFleet Glass** desktop companion is running on your PC. If detected, clicking Sync also posts your fleet snapshot to `http://127.0.0.1:47110/api/fleet/import`. This traffic stays strictly on localhost (`127.0.0.1:47110` / `localhost:47110`) and never leaves your machine.
+- **Local browser storage:** The extension uses browser `localStorage` only to remember your optional custom destination URL and previous scan summary for computing hangar deltas (`+N new / -M removed`) across scans.
+- **Minimal permissions:** The extension requests only `activeTab`, `scripting`, host access to RSI pledge pages (`https://robertsspaceindustries.com/account/pledges*`, `https://robertsspaceindustries.com/*/account/pledges*`, `https://www.robertsspaceindustries.com/account/pledges*`, `https://www.robertsspaceindustries.com/*/account/pledges*`), and loopback access to `http://127.0.0.1:47110/*` and `http://localhost:47110/*` for optional CertiFleet Glass sync.
