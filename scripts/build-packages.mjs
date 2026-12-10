@@ -22,20 +22,35 @@ function copyRecursive(src, dest) {
   }
 }
 
-function buildTarget({ targetName, manifestOverrides, popupDefaultUrl }) {
+function buildTarget({ targetName, manifestOverrides, popupDefaultUrl, brandTheme }) {
   const stageDir = path.join(stagingBase, targetName);
   fs.rmSync(stageDir, { recursive: true, force: true });
   fs.mkdirSync(stageDir, { recursive: true });
 
   // Copy core extension files
   copyRecursive(path.join(rootDir, 'icons'), path.join(stageDir, 'icons'));
-  fs.copyFileSync(path.join(rootDir, 'popup.html'), path.join(stageDir, 'popup.html'));
+  let popupHtml = fs.readFileSync(path.join(rootDir, 'popup.html'), 'utf8');
+  if (brandTheme === 'exoastra') {
+    popupHtml = popupHtml
+      .replace('<title>CertiFleet · Hangar Sync</title>', '<title>Exo Astra · Hangar Sync</title>')
+      .replace('--bg: #181b20;', '--bg: #0c1829;')
+      .replace('--panel: #20242b;', '--panel: #132238;')
+      .replace('--accent: #ff9f1c;', '--accent: #dcbc6c;')
+      .replace('--accent-ink: #14161a;', '--accent-ink: #0c1829;')
+      .replace('<h1>CERTI<span>FLEET</span></h1>', '<h1>EXO <span>ASTRA</span></h1>')
+      .replaceAll('certifleet.org', 'starsignal.exoastra.org')
+      .replaceAll('CertiFleet Glass', 'Exo Astra SignalGlass');
+  }
+  fs.writeFileSync(path.join(stageDir, 'popup.html'), popupHtml, 'utf8');
+
   let popupJs = fs.readFileSync(path.join(rootDir, 'popup.js'), 'utf8');
   if (popupDefaultUrl) {
-    popupJs = popupJs.replace(
-      "const DEFAULT_SITE_URL = 'https://www.certifleet.org/fleet';",
-      `const DEFAULT_SITE_URL = '${popupDefaultUrl}';`
-    );
+    popupJs = popupJs
+      .replace(
+        "const DEFAULT_SITE_URL = 'https://www.certifleet.org/fleet';",
+        `const DEFAULT_SITE_URL = '${popupDefaultUrl}';`
+      )
+      .replaceAll('certifleet.org', new URL(popupDefaultUrl).host);
   }
   fs.writeFileSync(path.join(stageDir, 'popup.js'), popupJs, 'utf8');
 
@@ -61,6 +76,32 @@ const targets = [
       browser_specific_settings: {
         gecko: {
           id: 'hangar-sync@certifleet.org',
+          strict_min_version: '109.0',
+        },
+      },
+    },
+  },
+  {
+    targetName: 'exoastra-hangar-sync-chrome-brave',
+    brandTheme: 'exoastra',
+    popupDefaultUrl: 'https://starsignal.exoastra.org/fleet',
+    manifestOverrides: {
+      name: 'Exo Astra · Hangar Sync',
+      description: 'Privately sync your Star Citizen RSI Hangar to starsignal.exoastra.org and SignalGlass, or export CSV/JSON.',
+      action: { ...baseManifest.action, default_title: 'Exo Astra · Hangar Sync' },
+    },
+  },
+  {
+    targetName: 'exoastra-hangar-sync-firefox',
+    brandTheme: 'exoastra',
+    popupDefaultUrl: 'https://starsignal.exoastra.org/fleet',
+    manifestOverrides: {
+      name: 'Exo Astra · Hangar Sync',
+      description: 'Privately sync your Star Citizen RSI Hangar to starsignal.exoastra.org and SignalGlass, or export CSV/JSON.',
+      action: { ...baseManifest.action, default_title: 'Exo Astra · Hangar Sync' },
+      browser_specific_settings: {
+        gecko: {
+          id: 'hangar-sync@exoastra.org',
           strict_min_version: '109.0',
         },
       },

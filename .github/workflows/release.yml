@@ -34,4 +34,6 @@ jobs:
           files: |
             dist/certifleet-hangar-sync-chrome-brave.zip
             dist/certifleet-hangar-sync-firefox.zip
+            dist/exoastra-hangar-sync-chrome-brave.zip
+            dist/exoastra-hangar-sync-firefox.zip
           generate_release_notes: true
