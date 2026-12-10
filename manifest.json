@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CertiFleet · Hangar Sync",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Privately sync your Star Citizen RSI Hangar (ships, custom names & insurance) to certifleet.org and CertiFleet Glass, or export CSV/JSON. 100% local, zero passwords.",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": [

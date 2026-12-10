@@ -429,14 +429,25 @@ async function injectedHangarScanner(overrideDocs) {
         }
       }
 
-      // 4. Attach block-level custom name (for single-ship pledges) and pledge insurance
+      // 4. Attach block-level custom name (for single-ship pledges), insurance, warbond & unique instanceId
       const blockCustomName = readCustomName(block, true);
-      for (const ship of blockShips) {
+      const isWarbond = /\bwarbond\b/i.test(pledgeTitle || '');
+      for (let sIdx = 0; sIdx < blockShips.length; sIdx++) {
+        const ship = blockShips[sIdx];
         if (!ship.customName && blockCustomName && blockShips.length === 1) {
           ship.customName = blockCustomName;
         }
         if (pledgeInsurance) {
           ship.insurance = pledgeInsurance;
+        }
+        if (isWarbond) {
+          ship.warbond = true;
+        }
+        if (pledgeId) {
+          ship.pledgeId = String(pledgeId);
+          ship.instanceId = `rsi:${pledgeId}:${sIdx}`;
+        } else {
+          ship.instanceId = `rsi-blk:${sigParts.length}:${sIdx}:${normalizeKey(ship.name)}`;
         }
         extracted.push(ship);
       }
@@ -470,13 +481,17 @@ async function injectedHangarScanner(overrideDocs) {
   const mergedByKey = new Map();
   const mergeEntries = (entries) => {
     for (const item of entries) {
-      const key = normalizeKey(item.name);
-      if (!key) continue;
+      const hullKey = normalizeKey(item.name);
+      if (!hullKey) continue;
+      const key = item.instanceId || hullKey;
       const prev = mergedByKey.get(key);
       if (!prev) {
         const cleanObj = { name: item.name };
+        if (item.instanceId) cleanObj.instanceId = item.instanceId;
+        if (item.pledgeId) cleanObj.pledgeId = item.pledgeId;
         if (item.customName) cleanObj.customName = item.customName;
         if (item.insurance) cleanObj.insurance = item.insurance;
+        if (item.warbond) cleanObj.warbond = true;
         mergedByKey.set(key, cleanObj);
       } else {
         // Prefer shorter/cleaner itemized hull title over verbose pledge title
@@ -489,6 +504,7 @@ async function injectedHangarScanner(overrideDocs) {
         if (!prev.customName && item.customName) {
           prev.customName = item.customName;
         }
+        if (item.warbond) prev.warbond = true;
         if (INSURANCE_RANK(item.insurance) > INSURANCE_RANK(prev.insurance)) {
           prev.insurance = item.insurance;
         }
