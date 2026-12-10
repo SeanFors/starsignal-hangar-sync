@@ -10,6 +10,50 @@ const stagingBase = path.join(distDir, '.staging');
 
 const baseManifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
 
+const EXOASTRA_THEME_BLOCK = `/* BRAND_THEME_START */
+        --bg: #0c1829;
+        --panel: #132238;
+        --panel-elevated: #182b46;
+        --panel-hover: #1d3354;
+        --panel-disabled: #101e33;
+        --primary-disabled-bg: #182942;
+        --primary-disabled-ink: #c2d0e2;
+        --disabled-ink: #8fa4be;
+        --border: rgba(220, 188, 108, 0.16);
+        --border-interactive: rgba(220, 188, 108, 0.34);
+        --border-disabled: rgba(148, 175, 210, 0.18);
+        --ink: #f2f5f9;
+        --muted: #9cb0c9;
+        --accent: #dcbc6c;
+        --accent-ink: #0c1829;
+        --accent-soft: rgba(220, 188, 108, 0.14);
+        --accent-border: rgba(220, 188, 108, 0.52);
+        --ok: #34d399;
+        --ok-bg: rgba(52, 211, 153, 0.12);
+        --ok-border: rgba(52, 211, 153, 0.42);
+        --ok-ink: #a7f3d0;
+        --warn: #e9c46a;
+        --warn-bg: #242119;
+        --warn-hover-bg: #302b1e;
+        --warn-border: rgba(233, 196, 106, 0.52);
+        --warn-ink: #f5df9c;
+        --error: #f87171;
+        --error-bg: #281b26;
+        --error-border: rgba(248, 113, 113, 0.52);
+        --error-ink: #fca5a5;
+        /* BRAND_THEME_END */`;
+
+// Authentic Exo Astra brass Horizon-Star SVG crest (matches exoastra-site/public/favicon.svg)
+const EXOASTRA_CREST_BLOCK = `<!-- BRAND_CREST_START -->
+        <svg class="brand-crest" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none" aria-hidden="true">
+          <defs><clipPath id="ea-horizon-cs"><circle cx="100" cy="100" r="86"/></clipPath></defs>
+          <circle cx="100" cy="100" r="94" fill="#0C1829"/>
+          <circle cx="100" cy="100" r="92" fill="none" stroke="#b8913f" stroke-width="8"/>
+          <g clip-path="url(#ea-horizon-cs)"><circle cx="100" cy="232" r="88" fill="#b8913f"/></g>
+          <path d="M0 -10 L2.8 -2.8 L10 0 L2.8 2.8 L0 10 L-2.8 2.8 L-10 0 L-2.8 -2.8Z" fill="#efe8d6" transform="translate(100 74) scale(2.1)"/>
+        </svg>
+        <!-- BRAND_CREST_END -->`;
+
 function copyRecursive(src, dest) {
   const stat = fs.statSync(src);
   if (stat.isDirectory()) {
@@ -22,37 +66,83 @@ function copyRecursive(src, dest) {
   }
 }
 
-function buildTarget({ targetName, manifestOverrides, popupDefaultUrl, brandTheme }) {
+function replaceBrandUrls(content, targetFleetUrl) {
+  const parsed = new URL(targetFleetUrl);
+  const targetOrigin = parsed.origin;
+  const targetHost = parsed.host;
+  return content
+    .replaceAll('https://www.certifleet.org/fleet', targetFleetUrl)
+    .replaceAll('https://certifleet.org/fleet', targetFleetUrl)
+    .replaceAll('https://www.certifleet.org', targetOrigin)
+    .replaceAll('https://certifleet.org', targetOrigin)
+    .replaceAll('certifleet.org', targetHost);
+}
+
+function assertCleanExoAstraBuild(targetName, popupHtml, popupJs) {
+  const checks = [
+    ['www.starsignal.exoastra.org', popupHtml, 'popup.html'],
+    ['www.starsignal.exoastra.org', popupJs, 'popup.js'],
+    ['CertiFleet Glass', popupHtml, 'popup.html'],
+    ['CertiFleet Glass', popupJs, 'popup.js'],
+    ['#ff9f1c', popupHtml.toLowerCase(), 'popup.html'],
+    ['#181b20', popupHtml.toLowerCase(), 'popup.html'],
+    ['#20242b', popupHtml.toLowerCase(), 'popup.html'],
+  ];
+  for (const [needle, haystack, file] of checks) {
+    if (haystack.includes(needle)) {
+      throw new Error(`[${targetName}] Brand leak detected in ${file}: found "${needle}"`);
+    }
+  }
+  if (!popupHtml.includes('<h1>EXO <span>ASTRA</span></h1>')) {
+    throw new Error(`[${targetName}] Missing Exo Astra header lockup in popup.html`);
+  }
+  if (!popupHtml.includes('id="ea-horizon-cs"')) {
+    throw new Error(`[${targetName}] Missing Exo Astra brass Horizon-Star crest in popup.html`);
+  }
+  if (!popupJs.includes("const GLASS_LABEL = 'Exo Astra Glass';")) {
+    throw new Error(`[${targetName}] Missing Exo Astra GLASS_LABEL in popup.js`);
+  }
+}
+
+function buildTarget({ targetName, manifestOverrides, popupDefaultUrl, brandTheme, glassLabel }) {
   const stageDir = path.join(stagingBase, targetName);
   fs.rmSync(stageDir, { recursive: true, force: true });
   fs.mkdirSync(stageDir, { recursive: true });
 
   // Copy core extension files
   copyRecursive(path.join(rootDir, 'icons'), path.join(stageDir, 'icons'));
+
   let popupHtml = fs.readFileSync(path.join(rootDir, 'popup.html'), 'utf8');
   if (brandTheme === 'exoastra') {
+    const targetGlass = glassLabel || 'Exo Astra Glass';
     popupHtml = popupHtml
+      .replace(/\/\* BRAND_THEME_START \*\/[\s\S]*?\/\* BRAND_THEME_END \*\//, EXOASTRA_THEME_BLOCK)
+      .replace(/<!-- BRAND_CREST_START -->[\s\S]*?<!-- BRAND_CREST_END -->/, EXOASTRA_CREST_BLOCK)
       .replace('<title>CertiFleet · Hangar Sync</title>', '<title>Exo Astra · Hangar Sync</title>')
-      .replace('--bg: #181b20;', '--bg: #0c1829;')
-      .replace('--panel: #20242b;', '--panel: #132238;')
-      .replace('--accent: #ff9f1c;', '--accent: #dcbc6c;')
-      .replace('--accent-ink: #14161a;', '--accent-ink: #0c1829;')
       .replace('<h1>CERTI<span>FLEET</span></h1>', '<h1>EXO <span>ASTRA</span></h1>')
-      .replaceAll('certifleet.org', 'starsignal.exoastra.org')
-      .replaceAll('CertiFleet Glass', 'Exo Astra SignalGlass');
+      .replaceAll('CertiFleet Glass', targetGlass);
+    if (popupDefaultUrl) {
+      popupHtml = replaceBrandUrls(popupHtml, popupDefaultUrl);
+    }
   }
   fs.writeFileSync(path.join(stageDir, 'popup.html'), popupHtml, 'utf8');
 
   let popupJs = fs.readFileSync(path.join(rootDir, 'popup.js'), 'utf8');
-  if (popupDefaultUrl) {
+  if (brandTheme === 'exoastra') {
+    const targetGlass = glassLabel || 'Exo Astra Glass';
     popupJs = popupJs
-      .replace(
-        "const DEFAULT_SITE_URL = 'https://www.certifleet.org/fleet';",
-        `const DEFAULT_SITE_URL = '${popupDefaultUrl}';`
-      )
-      .replaceAll('certifleet.org', new URL(popupDefaultUrl).host);
+      .replace("const GLASS_LABEL = 'CertiFleet Glass';", `const GLASS_LABEL = '${targetGlass}';`)
+      .replace("const EXPORT_SOURCE_ID = 'certifleet-hangar-sync';", "const EXPORT_SOURCE_ID = 'exoastra-hangar-sync';")
+      .replaceAll('CertiFleet Glass', targetGlass);
+  }
+  if (popupDefaultUrl) {
+    popupJs = replaceBrandUrls(popupJs, popupDefaultUrl);
   }
   fs.writeFileSync(path.join(stageDir, 'popup.js'), popupJs, 'utf8');
+
+  if (brandTheme === 'exoastra') {
+    assertCleanExoAstraBuild(targetName, popupHtml, popupJs);
+  }
 
   const manifest = { ...baseManifest, ...manifestOverrides };
   fs.writeFileSync(path.join(stageDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
@@ -84,20 +174,22 @@ const targets = [
   {
     targetName: 'exoastra-hangar-sync-chrome-brave',
     brandTheme: 'exoastra',
+    glassLabel: 'Exo Astra Glass',
     popupDefaultUrl: 'https://starsignal.exoastra.org/fleet',
     manifestOverrides: {
       name: 'Exo Astra · Hangar Sync',
-      description: 'Privately sync your Star Citizen RSI Hangar to starsignal.exoastra.org and SignalGlass, or export CSV/JSON.',
+      description: 'Privately sync your Star Citizen RSI Hangar to starsignal.exoastra.org and Exo Astra Glass, or export CSV/JSON.',
       action: { ...baseManifest.action, default_title: 'Exo Astra · Hangar Sync' },
     },
   },
   {
     targetName: 'exoastra-hangar-sync-firefox',
     brandTheme: 'exoastra',
+    glassLabel: 'Exo Astra Glass',
     popupDefaultUrl: 'https://starsignal.exoastra.org/fleet',
     manifestOverrides: {
       name: 'Exo Astra · Hangar Sync',
-      description: 'Privately sync your Star Citizen RSI Hangar to starsignal.exoastra.org and SignalGlass, or export CSV/JSON.',
+      description: 'Privately sync your Star Citizen RSI Hangar to starsignal.exoastra.org and Exo Astra Glass, or export CSV/JSON.',
       action: { ...baseManifest.action, default_title: 'Exo Astra · Hangar Sync' },
       browser_specific_settings: {
         gecko: {

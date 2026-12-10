@@ -1,9 +1,11 @@
 const DEFAULT_SITE_URL = 'https://www.certifleet.org/fleet';
+const GLASS_LABEL = 'CertiFleet Glass';
 const GLASS_LOCAL_BASE = 'http://127.0.0.1:47110';
 const RSI_HANGAR_URL = 'https://robertsspaceindustries.com/account/pledges';
 const CUSTOM_URL_KEY = 'certifleet:hangar-sync:custom-url';
 const LAST_SCAN_KEY = 'certifleet:hangar-sync:last-scan';
 const LAST_SUMMARY_KEY = 'certifleet:hangar-sync:last-summary';
+const EXPORT_SOURCE_ID = 'certifleet-hangar-sync';
 
 function validateCustomUrl(rawUrl) {
   const cleaned = String(rawUrl || '').trim();
@@ -51,14 +53,23 @@ function resolveTargetSite(rawCustomUrl) {
     const host = checked.parsed.hostname.replace(/^www\./, '');
     return {
       url: checked.url,
+      origin: checked.parsed.origin,
       host,
       filePrefix: host.replace(/[^a-z0-9]+/gi, '-') + '-fleet',
+      isCustom: true,
     };
   }
+  const defaultParsed = new URL(DEFAULT_SITE_URL);
+  const defaultHost = defaultParsed.hostname.replace(/^www\./, '');
   return {
     url: DEFAULT_SITE_URL,
-    host: 'certifleet.org',
-    filePrefix: 'certifleet-fleet',
+    origin: defaultParsed.origin,
+    host: defaultHost,
+    filePrefix:
+      defaultHost === 'certifleet.org'
+        ? 'certifleet-fleet'
+        : `${defaultHost.replace(/[^a-z0-9]+/gi, '-')}-fleet`,
+    isCustom: false,
   };
 }
 
@@ -83,7 +94,20 @@ function computeHangarDelta(ships, previousNames) {
   const ltiCount = ships.filter((s) => String(s.insurance || '').toUpperCase() === 'LTI').length;
   const namedCount = ships.filter((s) => Boolean(s.customName && String(s.customName).trim())).length;
 
+  const hullCounts = new Map();
+  for (const ship of ships) {
+    const k = normalizeShipKey(ship.name);
+    if (!k) continue;
+    hullCounts.set(k, (hullCounts.get(k) || 0) + 1);
+  }
+  let multiCount = 0;
+  for (const count of hullCounts.values()) {
+    if (count > 1) multiCount += count - 1;
+  }
+
   let deltaSegment = '';
+  let deltaBadge = 'Initial sync';
+  let deltaTone = 'ok';
   const addedNames = [];
   let removedCount = 0;
 
@@ -112,12 +136,20 @@ function computeHangarDelta(ships, previousNames) {
 
     if (addedNames.length > 0 && removedCount > 0) {
       deltaSegment = `+${addedNames.length} new / -${removedCount}`;
+      deltaBadge = deltaSegment;
+      deltaTone = 'ok';
     } else if (addedNames.length > 0) {
       deltaSegment = `+${addedNames.length} new`;
+      deltaBadge = deltaSegment;
+      deltaTone = 'ok';
     } else if (removedCount > 0) {
       deltaSegment = `-${removedCount} removed`;
+      deltaBadge = deltaSegment;
+      deltaTone = 'warn';
     } else {
       deltaSegment = '+0 new';
+      deltaBadge = 'Up to date';
+      deltaTone = 'neutral';
     }
   }
 
@@ -137,12 +169,105 @@ function computeHangarDelta(ships, previousNames) {
     total,
     ltiCount,
     namedCount,
+    multiCount,
     addedCount: addedNames.length,
     removedCount,
     addedNames,
+    deltaBadge,
+    deltaTone,
     metricsText: parts.join(' · '),
     detailText,
   };
+}
+
+function encodeImportPayload(ships) {
+  const payload = { v: 2, replaceRsi: true, ships };
+  const json = JSON.stringify(payload);
+  const b64 =
+    typeof btoa === 'function'
+      ? btoa(unescape(encodeURIComponent(json)))
+      : Buffer.from(json, 'utf8').toString('base64');
+  return `#import=${encodeURIComponent(b64)}`;
+}
+
+function csvEscape(val) {
+  return `"${String(val ?? '').replace(/"/g, '""')}"`;
+}
+
+function buildCsvContent(ships) {
+  return [
+    'ship,custom_name,insurance,instance_id,warbond',
+    ...ships.map((s) =>
+      [
+        csvEscape(s.name),
+        csvEscape(s.customName || ''),
+        csvEscape(s.insurance || ''),
+        csvEscape(s.instanceId || ''),
+        csvEscape(s.warbond ? 'true' : 'false'),
+      ].join(',')
+    ),
+  ].join('\n');
+}
+
+function groupShipsForPreview(ships) {
+  if (!Array.isArray(ships) || ships.length === 0) return [];
+  const rows = [];
+  const unnamedGroups = new Map();
+
+  for (const ship of ships) {
+    if (!ship || !ship.name) continue;
+    const customName = ship.customName ? String(ship.customName).trim() : '';
+    const insurance = ship.insurance ? String(ship.insurance).toUpperCase() : '';
+    const warbond = Boolean(ship.warbond);
+
+    if (customName) {
+      rows.push({
+        name: ship.name,
+        customName,
+        insurance,
+        warbond,
+        count: 1,
+      });
+    } else {
+      const groupKey = `${normalizeShipKey(ship.name)}|${insurance}|${warbond ? '1' : '0'}`;
+      const existing = unnamedGroups.get(groupKey);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        const entry = {
+          name: ship.name,
+          customName: '',
+          insurance,
+          warbond,
+          count: 1,
+        };
+        unnamedGroups.set(groupKey, entry);
+        rows.push(entry);
+      }
+    }
+  }
+
+  rows.sort((a, b) => {
+    const byName = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+    if (byName !== 0) return byName;
+    if (a.customName && !b.customName) return -1;
+    if (!a.customName && b.customName) return 1;
+    return a.customName.localeCompare(b.customName, undefined, { sensitivity: 'base' });
+  });
+
+  return rows;
+}
+
+function formatRelativeTime(isoString, nowMs = Date.now()) {
+  if (!isoString) return '';
+  const ts = Date.parse(isoString);
+  if (!Number.isFinite(ts)) return '';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 45) return 'Just now';
+  if (diffSec < 3600) return `${Math.max(1, Math.round(diffSec / 60))}m ago`;
+  if (diffSec < 86400) return `${Math.round(diffSec / 3600)}h ago`;
+  if (diffSec < 86400 * 30) return `${Math.round(diffSec / 86400)}d ago`;
+  return new Date(ts).toLocaleDateString();
 }
 
 /**
@@ -591,6 +716,21 @@ async function injectedHangarScanner(overrideDocs) {
     return false;
   };
 
+  const emitProgress = (page) => {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+        const res = chrome.runtime.sendMessage({
+          type: 'hangar-scan-progress',
+          page,
+          shipsFound: mergedByKey.size,
+        });
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      }
+    } catch {}
+  };
+
   if (overrideDocs) {
     const docs = Array.isArray(overrideDocs) ? overrideDocs : [overrideDocs];
     let totalBlocks = 0;
@@ -613,6 +753,7 @@ async function injectedHangarScanner(overrideDocs) {
       mergeEntries(pageResult.entries);
       prevSignature = pageResult.pageSignature;
       pagesScanned = idx + 1;
+      emitProgress(pagesScanned);
       if (idx + 1 === MAX_PAGES) {
         truncated = true;
       }
@@ -638,6 +779,9 @@ async function injectedHangarScanner(overrideDocs) {
 
   const initial = extractFromDoc(document);
   mergeEntries(initial.entries);
+  if (alreadyOnPage1) {
+    emitProgress(1);
+  }
 
   let totalBlocks = alreadyOnPage1 ? initial.rawBlockCount : 0;
   let pagesScanned = alreadyOnPage1 ? 1 : 0;
@@ -682,6 +826,7 @@ async function injectedHangarScanner(overrideDocs) {
       mergeEntries(pageResult.entries);
       prevSignature = pageResult.pageSignature;
       pagesScanned = page;
+      emitProgress(page);
       if (page === MAX_PAGES) {
         truncated = true;
       }
@@ -710,31 +855,77 @@ async function injectedHangarScanner(overrideDocs) {
 
 if (typeof document !== 'undefined' && document.getElementById('status')) {
   const statusEl = document.getElementById('status');
-  const btnSyncWeb = document.getElementById('btn-sync-web');
+  const versionEl = document.getElementById('ext-version');
+
+  const step1El = document.getElementById('step-1');
+  const step1BadgeEl = document.getElementById('step-1-badge');
+  const step2El = document.getElementById('step-2');
+  const step2BadgeEl = document.getElementById('step-2-badge');
+  const stepPromptEl = document.getElementById('step-prompt');
+
   const btnOpenRsi = document.getElementById('btn-open-rsi');
-  const btnRetryGlass = document.getElementById('btn-retry-glass');
+  const btnSyncWeb = document.getElementById('btn-sync-web');
+
+  const scanProgressEl = document.getElementById('scan-progress');
+  const scanProgressFillEl = document.getElementById('scan-progress-fill');
+
+  const targetWebEl = document.getElementById('target-web');
+  const targetWebHostEl = document.getElementById('target-web-host');
+  const targetWebStateEl = document.getElementById('target-web-state');
+
+  const targetGlassBtn = document.getElementById('target-glass');
+  const targetGlassNameEl = document.getElementById('target-glass-name');
+  const targetGlassStateEl = document.getElementById('target-glass-state');
+
+  const glassHelpBarEl = document.getElementById('glass-help-bar');
+  const glassHelpTextEl = document.getElementById('glass-help-text');
+  const btnGetGlass = document.getElementById('btn-get-glass');
+
+  const deltaCard = document.getElementById('delta-card');
+  const snapshotTimeEl = document.getElementById('snapshot-time');
+  const snapshotDeltaEl = document.getElementById('snapshot-delta');
+  const kpiHullsEl = document.getElementById('kpi-hulls');
+  const kpiLtiEl = document.getElementById('kpi-lti');
+  const kpiNamedEl = document.getElementById('kpi-named');
+  const kpiMultiEl = document.getElementById('kpi-multi');
+  const deltaDetail = document.getElementById('delta-detail');
+  const rosterDetailsEl = document.getElementById('roster-details');
+  const rosterCountPillEl = document.getElementById('roster-count-pill');
+  const rosterListEl = document.getElementById('roster-list');
+
+  const exportPillEl = document.getElementById('export-pill');
+  const exportHintEl = document.getElementById('export-hint');
   const btnCsv = document.getElementById('btn-csv');
   const btnJson = document.getElementById('btn-json');
-  const exportHintEl = document.getElementById('export-hint');
-  const glassPill = document.getElementById('glass-pill');
-  const glassPillText = document.getElementById('glass-pill-text');
-  const deltaCard = document.getElementById('delta-card');
-  const deltaMetrics = document.getElementById('delta-metrics');
-  const deltaDetail = document.getElementById('delta-detail');
+
+  const customUrlPillEl = document.getElementById('custom-url-pill');
   const customUrlInput = document.getElementById('custom-url-input');
   const btnSaveUrl = document.getElementById('btn-save-url');
   const btnResetUrl = document.getElementById('btn-reset-url');
-  const versionEl = document.getElementById('ext-version');
 
   let glassConnected = false;
+  let glassState = 'checking'; // 'checking' | 'connected' | 'synced' | 'syncing' | 'offline' | 'failed'
   let isOnHangar = false;
+  let tabChecked = false;
   let isBusy = false;
+  let isScanning = false;
+  let hasFreshSessionScan = false;
   let lastScannedShips = null;
   let lastScanMeta = null;
+  let progressHideTimer = null;
   let targetSite = resolveTargetSite('');
 
   if (versionEl) {
     versionEl.textContent = `v${getExtensionVersion()}`;
+  }
+  if (targetGlassNameEl) {
+    targetGlassNameEl.textContent = GLASS_LABEL;
+  }
+  if (targetGlassBtn) {
+    targetGlassBtn.title = `Automatically syncs to ${GLASS_LABEL} when running on your PC`;
+  }
+  if (glassHelpTextEl) {
+    glassHelpTextEl.textContent = `${GLASS_LABEL} not running on :47110.`;
   }
 
   function setStatus(message, tone = 'info') {
@@ -745,44 +936,297 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     else if (tone === 'ok') statusEl.classList.add('status-ok');
   }
 
-  function syncControlStates() {
-    btnSyncWeb.disabled = isBusy || !isOnHangar;
-    btnSyncWeb.classList.toggle('is-busy', isBusy);
-    btnCsv.disabled = isBusy || !isOnHangar;
-    btnCsv.classList.toggle('is-busy', isBusy);
-    btnJson.disabled = isBusy || !isOnHangar;
-    btnJson.classList.toggle('is-busy', isBusy);
-    if (btnRetryGlass) {
-      btnRetryGlass.disabled = isBusy;
-      btnRetryGlass.classList.toggle('is-busy', isBusy);
+  function setProgress(percent, scanning = false) {
+    if (!scanProgressEl || !scanProgressFillEl) return;
+    if (progressHideTimer) {
+      clearTimeout(progressHideTimer);
+      progressHideTimer = null;
     }
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+    scanProgressEl.classList.remove('hidden');
+    scanProgressEl.setAttribute('aria-valuenow', String(clamped));
+    scanProgressFillEl.style.width = `${clamped}%`;
+    scanProgressFillEl.classList.toggle('is-scanning', Boolean(scanning));
+  }
+
+  function hideProgress(delayMs = 0) {
+    if (!scanProgressEl || !scanProgressFillEl) return;
+    if (progressHideTimer) {
+      clearTimeout(progressHideTimer);
+      progressHideTimer = null;
+    }
+    const doHide = () => {
+      scanProgressEl.classList.add('hidden');
+      scanProgressEl.setAttribute('aria-valuenow', '0');
+      scanProgressFillEl.style.width = '0%';
+      scanProgressFillEl.classList.remove('is-scanning');
+    };
+    if (delayMs > 0) {
+      progressHideTimer = setTimeout(doHide, delayMs);
+    } else {
+      doHide();
+    }
+  }
+
+  function updateStepper(stage) {
+    if (!step1El || !step2El || !step1BadgeEl || !step2BadgeEl || !stepPromptEl) return;
+    step1El.classList.remove('active', 'done');
+    step2El.classList.remove('active', 'done');
+
+    if (stage === 'off-rsi') {
+      step1El.classList.add('active');
+      step1BadgeEl.textContent = '1';
+      step2BadgeEl.textContent = '2';
+      stepPromptEl.textContent = 'Open your RSI My Hangar tab to start syncing.';
+    } else if (stage === 'on-rsi') {
+      step1El.classList.add('done');
+      step1BadgeEl.textContent = '✓';
+      step2El.classList.add('active');
+      step2BadgeEl.textContent = '2';
+      stepPromptEl.textContent = 'RSI My Hangar ready — sync to web & desktop below.';
+    } else if (stage === 'synced') {
+      step1El.classList.add('done');
+      step1BadgeEl.textContent = '✓';
+      step2El.classList.add('done');
+      step2BadgeEl.textContent = '✓';
+      stepPromptEl.textContent = 'Fleet synced — re-sync anytime after hangar changes.';
+    } else {
+      step1BadgeEl.textContent = '1';
+      step2BadgeEl.textContent = '2';
+      stepPromptEl.textContent = 'Checking active tab…';
+    }
+  }
+
+  function setWebTargetState(state, label) {
+    if (targetWebHostEl) {
+      targetWebHostEl.textContent = targetSite.host;
+    }
+    if (targetWebEl) {
+      targetWebEl.dataset.state = state;
+    }
+    if (targetWebStateEl) {
+      if (label) {
+        targetWebStateEl.textContent = label;
+      } else if (state === 'syncing') {
+        targetWebStateEl.textContent = 'Syncing…';
+      } else if (state === 'synced') {
+        targetWebStateEl.textContent = 'Synced ✓';
+      } else {
+        targetWebStateEl.textContent = 'Ready';
+      }
+    }
+  }
+
+  function setGlassTargetState(state, customLabel) {
+    glassState = state;
+    glassConnected = state === 'connected' || state === 'synced';
+    if (!targetGlassBtn || !targetGlassStateEl) return;
+    targetGlassBtn.dataset.state = state;
+
+    if (customLabel) {
+      targetGlassStateEl.textContent = customLabel;
+    } else if (state === 'checking') {
+      targetGlassStateEl.textContent = 'Checking…';
+    } else if (state === 'connected') {
+      targetGlassStateEl.textContent = 'Connected · :47110';
+    } else if (state === 'synced') {
+      targetGlassStateEl.textContent = 'Synced · :47110';
+    } else if (state === 'syncing') {
+      targetGlassStateEl.textContent = 'Pushing…';
+    } else if (state === 'failed') {
+      targetGlassStateEl.textContent = 'Failed — Retry ↻';
+    } else {
+      targetGlassStateEl.textContent = 'Not running · Re-check';
+    }
+
+    if (state === 'connected' || state === 'synced') {
+      targetGlassBtn.title = `Open ${GLASS_LABEL} (${GLASS_LOCAL_BASE})`;
+      if (glassHelpBarEl) glassHelpBarEl.classList.add('hidden');
+    } else if (state === 'failed') {
+      targetGlassBtn.title = `Retry pushing scanned fleet to ${GLASS_LABEL}`;
+    } else {
+      targetGlassBtn.title = `Click to re-check ${GLASS_LABEL} on :47110`;
+    }
+  }
+
+  function updateDisclosurePills() {
+    const cachedCount = Array.isArray(lastScannedShips) ? lastScannedShips.length : 0;
+
+    if (exportPillEl) {
+      exportPillEl.classList.remove('ok', 'accent');
+      if (isOnHangar) {
+        exportPillEl.textContent = 'On RSI';
+        exportPillEl.classList.add('ok');
+      } else if (cachedCount > 0) {
+        exportPillEl.textContent = `${cachedCount} cached`;
+        exportPillEl.classList.add('accent');
+      } else {
+        exportPillEl.textContent = 'No cache';
+      }
+    }
+
     if (exportHintEl) {
-      exportHintEl.classList.toggle('hidden', isOnHangar);
+      if (isOnHangar) {
+        exportHintEl.textContent = 'Exports directly from your active RSI My Hangar tab.';
+      } else if (cachedCount > 0) {
+        exportHintEl.textContent = `Ready for 1-click export of ${cachedCount} cached ${cachedCount === 1 ? 'ship' : 'ships'} from your last sync.`;
+      } else {
+        exportHintEl.textContent = 'Sync on RSI My Hangar once to enable offline CSV and JSON exports.';
+      }
+    }
+
+    if (customUrlPillEl) {
+      customUrlPillEl.classList.toggle('accent', Boolean(targetSite.isCustom));
+      customUrlPillEl.textContent = targetSite.isCustom ? 'Custom' : 'Default';
     }
   }
 
-  function updateGlassIndicator(connected, offlineLabel = 'Web Only') {
-    glassConnected = Boolean(connected);
-    if (glassPill && glassPillText) {
-      glassPill.classList.toggle('connected', glassConnected);
-      glassPillText.textContent = glassConnected ? 'Glass Connected' : offlineLabel;
+  function syncControlStates() {
+    const hasCachedShips = Array.isArray(lastScannedShips) && lastScannedShips.length > 0;
+    const canExport = isOnHangar || hasCachedShips;
+
+    if (btnSyncWeb) {
+      btnSyncWeb.disabled = isBusy || !isOnHangar;
+      btnSyncWeb.classList.toggle('is-busy', isBusy);
+      btnSyncWeb.textContent = isBusy ? 'Syncing Hangar…' : 'Sync Hangar Now';
     }
-    updateSyncButtonLabel();
+    if (btnCsv) {
+      btnCsv.disabled = isBusy || !canExport;
+      btnCsv.classList.toggle('is-busy', isBusy);
+    }
+    if (btnJson) {
+      btnJson.disabled = isBusy || !canExport;
+      btnJson.classList.toggle('is-busy', isBusy);
+    }
+    if (targetGlassBtn) {
+      targetGlassBtn.disabled = isBusy;
+    }
+
+    updateDisclosurePills();
   }
 
-  function updateSyncButtonLabel() {
-    btnSyncWeb.textContent = glassConnected
-      ? `Sync to ${targetSite.host} + Glass`
-      : `Sync to ${targetSite.host}`;
+  function setBusy(busy) {
+    isBusy = Boolean(busy);
+    syncControlStates();
   }
 
-  function renderDeltaSummary(metricsText, detailText = '') {
-    if (!deltaCard || !deltaMetrics || !metricsText) return;
-    deltaMetrics.textContent = metricsText;
+  function renderRosterPreview(ships) {
+    if (!rosterDetailsEl || !rosterListEl || !rosterCountPillEl) return;
+    if (!Array.isArray(ships) || ships.length === 0) {
+      rosterDetailsEl.classList.add('hidden');
+      rosterListEl.textContent = '';
+      return;
+    }
+
+    const grouped = groupShipsForPreview(ships);
+    rosterListEl.textContent = '';
+
+    const frag = document.createDocumentFragment();
+    for (const row of grouped) {
+      const li = document.createElement('li');
+      li.className = 'roster-item';
+
+      const info = document.createElement('div');
+      info.className = 'roster-ship-info';
+
+      const title = document.createElement('div');
+      title.className = 'roster-ship-name';
+      title.appendChild(document.createTextNode(row.name));
+      if (row.count > 1) {
+        const qty = document.createElement('span');
+        qty.className = 'roster-qty';
+        qty.textContent = `×${row.count}`;
+        title.appendChild(qty);
+      }
+      info.appendChild(title);
+
+      if (row.customName) {
+        const sub = document.createElement('div');
+        sub.className = 'roster-custom-name';
+        sub.textContent = `“${row.customName}”`;
+        info.appendChild(sub);
+      }
+
+      const badges = document.createElement('div');
+      badges.className = 'roster-badges';
+      if (row.insurance) {
+        const insBadge = document.createElement('span');
+        insBadge.className = row.insurance === 'LTI' ? 'ship-badge lti' : 'ship-badge';
+        insBadge.textContent = row.insurance;
+        badges.appendChild(insBadge);
+      }
+      if (row.warbond) {
+        const wbBadge = document.createElement('span');
+        wbBadge.className = 'ship-badge wb';
+        wbBadge.textContent = 'WB';
+        badges.appendChild(wbBadge);
+      }
+
+      li.appendChild(info);
+      if (badges.childNodes.length > 0) {
+        li.appendChild(badges);
+      }
+      frag.appendChild(li);
+    }
+
+    rosterListEl.appendChild(frag);
+    rosterCountPillEl.textContent = `${ships.length} ${ships.length === 1 ? 'hull' : 'hulls'}`;
+    rosterDetailsEl.classList.remove('hidden');
+  }
+
+  function renderFleetSnapshot(snapshot) {
+    if (!deltaCard || !snapshot) return;
+    const ships = Array.isArray(snapshot.ships) ? snapshot.ships : null;
+
+    let total = Number.isFinite(snapshot.total) ? snapshot.total : null;
+    let ltiCount = Number.isFinite(snapshot.ltiCount) ? snapshot.ltiCount : null;
+    let namedCount = Number.isFinite(snapshot.namedCount) ? snapshot.namedCount : null;
+    let multiCount = Number.isFinite(snapshot.multiCount) ? snapshot.multiCount : null;
+
+    if (ships && (total === null || multiCount === null)) {
+      const recomputed = computeHangarDelta(ships, null);
+      total = recomputed.total;
+      ltiCount = recomputed.ltiCount;
+      namedCount = recomputed.namedCount;
+      multiCount = recomputed.multiCount;
+    }
+
+    if (total === null) {
+      // Legacy summary fallback (pre-v2.2 without numeric fields)
+      const hullMatch = String(snapshot.metricsText || '').match(/(\d+)\s+hulls?/i);
+      const ltiMatch = String(snapshot.metricsText || '').match(/(\d+)\s+LTI/i);
+      const namedMatch = String(snapshot.metricsText || '').match(/(\d+)\s+named/i);
+      total = hullMatch ? parseInt(hullMatch[1], 10) : 0;
+      ltiCount = ltiMatch ? parseInt(ltiMatch[1], 10) : 0;
+      namedCount = namedMatch ? parseInt(namedMatch[1], 10) : 0;
+      multiCount = 0;
+    }
+
+    const rel = formatRelativeTime(snapshot.scannedAt);
+    if (snapshotTimeEl) {
+      snapshotTimeEl.textContent = rel ? `Last Sync · ${rel}` : 'Last Sync';
+    }
+
+    if (snapshotDeltaEl) {
+      const badgeText = snapshot.deltaBadge || 'Up to date';
+      const tone = snapshot.deltaTone || 'neutral';
+      snapshotDeltaEl.textContent = badgeText;
+      snapshotDeltaEl.classList.remove('neutral', 'warn');
+      if (tone === 'neutral') snapshotDeltaEl.classList.add('neutral');
+      else if (tone === 'warn') snapshotDeltaEl.classList.add('warn');
+    }
+
+    if (kpiHullsEl) kpiHullsEl.textContent = String(total);
+    if (kpiLtiEl) kpiLtiEl.textContent = String(ltiCount || 0);
+    if (kpiNamedEl) kpiNamedEl.textContent = String(namedCount || 0);
+    if (kpiMultiEl) kpiMultiEl.textContent = String(multiCount || 0);
+
     if (deltaDetail) {
-      deltaDetail.textContent = detailText || '';
-      deltaDetail.classList.toggle('hidden', !detailText);
+      deltaDetail.textContent = snapshot.detailText || '';
+      deltaDetail.classList.toggle('hidden', !snapshot.detailText);
     }
+
+    renderRosterPreview(ships);
     deltaCard.classList.remove('hidden');
   }
 
@@ -801,26 +1245,28 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     } catch {}
 
     const delta = computeHangarDelta(ships, prevNames);
-    renderDeltaSummary(delta.metricsText, delta.detailText);
+    const scannedAt = new Date().toISOString();
+    const snapshot = {
+      total: delta.total,
+      ltiCount: delta.ltiCount,
+      namedCount: delta.namedCount,
+      multiCount: delta.multiCount,
+      deltaBadge: delta.deltaBadge,
+      deltaTone: delta.deltaTone,
+      metricsText: delta.metricsText,
+      detailText: delta.detailText,
+      scannedAt,
+      ships,
+    };
+
+    renderFleetSnapshot(snapshot);
 
     try {
       localStorage.setItem(LAST_SCAN_KEY, JSON.stringify(ships.map((s) => s.name)));
-      localStorage.setItem(
-        LAST_SUMMARY_KEY,
-        JSON.stringify({
-          metricsText: delta.metricsText,
-          detailText: delta.detailText,
-          scannedAt: new Date().toISOString(),
-        })
-      );
+      localStorage.setItem(LAST_SUMMARY_KEY, JSON.stringify(snapshot));
     } catch {}
 
     return delta;
-  }
-
-  function setBusy(busy) {
-    isBusy = Boolean(busy);
-    syncControlStates();
   }
 
   async function probeLocalGlass() {
@@ -838,8 +1284,8 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     } finally {
       clearTimeout(timer);
     }
-    updateGlassIndicator(connected);
-    return glassConnected;
+    setGlassTargetState(connected ? 'connected' : 'offline');
+    return connected;
   }
 
   async function pushToLocalGlass(ships) {
@@ -895,21 +1341,41 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     };
   }
 
+  if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage?.addListener) {
+    chrome.runtime.onMessage.addListener((message) => {
+      if (!isScanning || !message || message.type !== 'hangar-scan-progress') return;
+      const page = Number(message.page) || 1;
+      const shipsFound = Number(message.shipsFound) || 0;
+      const pct = Math.min(82, 16 + Math.round(66 * (1 - Math.exp(-page / 4))));
+      setProgress(pct, true);
+      setStatus(
+        `Scanning page ${page}… · ${shipsFound} ${shipsFound === 1 ? 'hull' : 'hulls'} found`,
+        'info'
+      );
+    });
+  }
+
   async function checkTabState() {
     try {
       const tab = await getActiveTab();
       isOnHangar = isRsiHangarUrl(tab?.url);
+      tabChecked = true;
       btnOpenRsi.classList.toggle('hidden', isOnHangar);
       btnSyncWeb.classList.toggle('hidden', !isOnHangar);
+      updateStepper(isOnHangar ? 'on-rsi' : 'off-rsi');
       syncControlStates();
       setStatus(
         isOnHangar
-          ? 'RSI My Hangar detected — click Sync above.'
-          : 'Step 1: Open your RSI My Hangar page, then click this icon again to sync.',
+          ? 'RSI My Hangar detected — click Sync Hangar Now.'
+          : 'Open your RSI My Hangar tab first, then click this icon again to sync.',
         'info'
       );
     } catch {
       isOnHangar = false;
+      tabChecked = true;
+      btnOpenRsi.classList.remove('hidden');
+      btnSyncWeb.classList.add('hidden');
+      updateStepper('off-rsi');
       syncControlStates();
       setStatus('Open robertsspaceindustries.com/account/pledges first.', 'info');
     }
@@ -921,20 +1387,28 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
       throw new Error('Please open https://robertsspaceindustries.com/account/pledges first.');
     }
 
-    const [{ result }] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: injectedHangarScanner,
-    });
+    isScanning = true;
+    setProgress(12, true);
+    setStatus('Scanning page 1…', 'info');
 
-    return (
-      result || {
-        ships: [],
-        pagesScanned: 0,
-        totalBlocks: 0,
-        authRequired: false,
-        truncated: false,
-      }
-    );
+    try {
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: injectedHangarScanner,
+      });
+
+      return (
+        result || {
+          ships: [],
+          pagesScanned: 0,
+          totalBlocks: 0,
+          authRequired: false,
+          truncated: false,
+        }
+      );
+    } finally {
+      isScanning = false;
+    }
   }
 
   function downloadFile(filename, content, mime) {
@@ -947,13 +1421,112 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function csvEscape(val) {
-    return `"${String(val || '').replace(/"/g, '""')}"`;
+  async function getShipsForExport() {
+    if (isOnHangar) {
+      if (hasFreshSessionScan && Array.isArray(lastScannedShips) && lastScannedShips.length > 0) {
+        return {
+          ships: lastScannedShips,
+          truncated: Boolean(lastScanMeta?.truncated),
+          fromCache: false,
+        };
+      }
+      const scanResult = await scanActiveHangarTab();
+      const { ships, pagesScanned, truncated } = scanResult;
+      if (ships.length === 0) {
+        hideProgress();
+        const emptyInfo = describeEmptyScan(scanResult);
+        setStatus(emptyInfo.message, emptyInfo.tone);
+        return null;
+      }
+      lastScannedShips = ships;
+      lastScanMeta = { pagesScanned, truncated: Boolean(truncated) };
+      hasFreshSessionScan = true;
+      recordScanAndRenderDelta(ships);
+      setProgress(100, false);
+      hideProgress(500);
+      return { ships, truncated: Boolean(truncated), fromCache: false };
+    }
+
+    if (Array.isArray(lastScannedShips) && lastScannedShips.length > 0) {
+      return { ships: lastScannedShips, truncated: false, fromCache: true };
+    }
+
+    setStatus('Sync on RSI My Hangar once to export CSV / JSON.', 'info');
+    return null;
   }
 
   btnOpenRsi.addEventListener('click', () => {
     chrome.tabs.create({ url: RSI_HANGAR_URL });
   });
+
+  if (btnGetGlass) {
+    btnGetGlass.addEventListener('click', () => {
+      chrome.tabs.create({ url: `${targetSite.origin}/glass` });
+    });
+  }
+
+  if (targetGlassBtn) {
+    targetGlassBtn.addEventListener('click', async () => {
+      if (isBusy) return;
+
+      if (glassState === 'connected' || glassState === 'synced') {
+        chrome.tabs.create({ url: GLASS_LOCAL_BASE });
+        return;
+      }
+
+      if (glassState === 'failed' && Array.isArray(lastScannedShips) && lastScannedShips.length > 0) {
+        setBusy(true);
+        setGlassTargetState('syncing');
+        setProgress(60, true);
+        setStatus(`Retrying ${GLASS_LABEL} sync…`, 'info');
+        try {
+          const pushed = await pushToLocalGlass(lastScannedShips);
+          if (pushed) {
+            setGlassTargetState('synced');
+            setProgress(100, false);
+            hideProgress(650);
+            const truncNote = lastScanMeta?.truncated
+              ? ' Note: 50-page scan cap was reached; some pledges may be omitted.'
+              : '';
+            setStatus(
+              `Synced ${lastScannedShips.length} ships to ${GLASS_LABEL}!${truncNote}`,
+              lastScanMeta?.truncated ? 'warn' : 'ok'
+            );
+          } else {
+            setGlassTargetState('failed');
+            hideProgress();
+            if (glassHelpBarEl) glassHelpBarEl.classList.remove('hidden');
+            setStatus(
+              `${GLASS_LABEL} still did not respond on 127.0.0.1:47110. Start ${GLASS_LABEL} and click Retry.`,
+              'warn'
+            );
+          }
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
+
+      setBusy(true);
+      setGlassTargetState('checking');
+      setStatus(`Checking ${GLASS_LABEL} on :47110…`, 'info');
+      try {
+        const connected = await probeLocalGlass();
+        if (connected) {
+          if (glassHelpBarEl) glassHelpBarEl.classList.add('hidden');
+          setStatus(`${GLASS_LABEL} connected on :47110.`, 'ok');
+        } else {
+          if (glassHelpBarEl) glassHelpBarEl.classList.remove('hidden');
+          setStatus(
+            `${GLASS_LABEL} is not running on :47110 — web sync still works normally.`,
+            'info'
+          );
+        }
+      } finally {
+        setBusy(false);
+      }
+    });
+  }
 
   if (btnSaveUrl && customUrlInput) {
     const saveCustomUrl = () => {
@@ -970,7 +1543,8 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
       } catch {}
       customUrlInput.value = validation.url;
       targetSite = resolveTargetSite(validation.url);
-      updateSyncButtonLabel();
+      setWebTargetState('ready');
+      updateDisclosurePills();
       setStatus(`Destination set to ${targetSite.host}.`, 'ok');
     };
 
@@ -990,54 +1564,21 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
         localStorage.removeItem(CUSTOM_URL_KEY);
       } catch {}
       targetSite = resolveTargetSite('');
-      updateSyncButtonLabel();
-      setStatus('Reset destination to certifleet.org.', 'ok');
-    });
-  }
-
-  if (btnRetryGlass) {
-    btnRetryGlass.addEventListener('click', async () => {
-      if (!Array.isArray(lastScannedShips) || lastScannedShips.length === 0) {
-        btnRetryGlass.classList.add('hidden');
-        setStatus('Click Sync above to scan your RSI Hangar first.', 'info');
-        return;
-      }
-      setBusy(true);
-      setStatus('Retrying local Glass sync…', 'info');
-      try {
-        const pushed = await pushToLocalGlass(lastScannedShips);
-        if (pushed) {
-          updateGlassIndicator(true);
-          btnRetryGlass.classList.add('hidden');
-          const truncNote = lastScanMeta?.truncated
-            ? ' Note: 50-page scan cap was reached; some pledges may be omitted.'
-            : '';
-          setStatus(
-            `Synced ${lastScannedShips.length} ships to local Glass!${truncNote}`,
-            lastScanMeta?.truncated ? 'warn' : 'ok'
-          );
-        } else {
-          updateGlassIndicator(false, 'Glass Offline');
-          btnRetryGlass.classList.remove('hidden');
-          setStatus(
-            'Local Glass still did not respond on 127.0.0.1:47110. Make sure Glass is running and click Retry Glass Sync.',
-            'warn'
-          );
-        }
-      } finally {
-        setBusy(false);
-      }
+      setWebTargetState('ready');
+      updateDisclosurePills();
+      setStatus(`Reset destination to ${targetSite.host}.`, 'ok');
     });
   }
 
   btnSyncWeb.addEventListener('click', async () => {
     setBusy(true);
-    if (btnRetryGlass) btnRetryGlass.classList.add('hidden');
-    setStatus('Scanning RSI Hangar pages…', 'info');
+    setWebTargetState('syncing');
     try {
       const scanResult = await scanActiveHangarTab();
       const { ships, pagesScanned, truncated } = scanResult;
       if (ships.length === 0) {
+        hideProgress();
+        setWebTargetState('ready');
         const emptyInfo = describeEmptyScan(scanResult);
         setStatus(emptyInfo.message, emptyInfo.tone);
         return;
@@ -1045,31 +1586,50 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
 
       lastScannedShips = ships;
       lastScanMeta = { pagesScanned, truncated: Boolean(truncated) };
+      hasFreshSessionScan = true;
       recordScanAndRenderDelta(ships);
 
-      const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(ships))));
-      const hashPayload = `#import=${encodeURIComponent(b64)}`;
+      const hashPayload = encodeImportPayload(ships);
 
       const attemptedGlass = glassConnected;
-      const pushedGlass = attemptedGlass ? await pushToLocalGlass(ships) : false;
+      let pushedGlass = false;
+      if (attemptedGlass) {
+        setProgress(88, false);
+        setGlassTargetState('syncing');
+        setStatus(`Pushing ${ships.length} hulls to ${GLASS_LABEL}…`, 'info');
+        pushedGlass = await pushToLocalGlass(ships);
+      }
+
       const glassFailed = attemptedGlass && !pushedGlass;
+      setProgress(95, false);
+      setStatus(`Opening ${targetSite.host}…`, 'info');
+
       const pageLabel = `${pagesScanned} ${pagesScanned === 1 ? 'page' : 'pages'}`;
       const truncSuffix = truncated
         ? ' Warning: 50-page scan limit reached — some pledges may not be included.'
         : '';
 
+      setWebTargetState('synced');
+      if (pushedGlass) {
+        setGlassTargetState('synced');
+      } else if (glassFailed) {
+        setGlassTargetState('failed');
+        if (glassHelpBarEl) glassHelpBarEl.classList.remove('hidden');
+      }
+      updateStepper('synced');
+      setProgress(100, false);
+      hideProgress(700);
+
       if (glassFailed) {
-        updateGlassIndicator(false, 'Glass Offline');
-        if (btnRetryGlass) btnRetryGlass.classList.remove('hidden');
         setStatus(
-          `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host} (opened in background tab), but local Glass failed to respond. Start Glass and click "Retry Glass Sync".${truncSuffix}`,
+          `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host}, but ${GLASS_LABEL} did not respond. Click the Desktop card to retry.${truncSuffix}`,
           'warn'
         );
         await chrome.tabs.create({ url: `${targetSite.url}${hashPayload}`, active: false });
       } else if (truncated) {
         setStatus(
           pushedGlass
-            ? `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host} + Glass (opened in background tab).${truncSuffix}`
+            ? `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host} + ${GLASS_LABEL} (opened in background tab).${truncSuffix}`
             : `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host} (opened in background tab).${truncSuffix}`,
           'warn'
         );
@@ -1077,13 +1637,15 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
       } else {
         setStatus(
           pushedGlass
-            ? `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host} + Glass!`
+            ? `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host} + ${GLASS_LABEL}!`
             : `Synced ${ships.length} ships (${pageLabel}) to ${targetSite.host}!`,
           'ok'
         );
         await chrome.tabs.create({ url: `${targetSite.url}${hashPayload}`, active: true });
       }
     } catch (err) {
+      hideProgress();
+      setWebTargetState('ready');
       setStatus(err.message || 'Scan failed.', 'error');
     } finally {
       setBusy(false);
@@ -1092,20 +1654,11 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
 
   btnCsv.addEventListener('click', async () => {
     setBusy(true);
-    setStatus('Scanning RSI Hangar pages…', 'info');
     try {
-      const scanResult = await scanActiveHangarTab();
-      const { ships, truncated } = scanResult;
-      if (ships.length === 0) {
-        const emptyInfo = describeEmptyScan(scanResult);
-        setStatus(emptyInfo.message, emptyInfo.tone);
-        return;
-      }
-      recordScanAndRenderDelta(ships);
-      const csv = [
-        'ship,custom_name,insurance',
-        ...ships.map((s) => [csvEscape(s.name), csvEscape(s.customName), csvEscape(s.insurance)].join(',')),
-      ].join('\n');
+      const exportData = await getShipsForExport();
+      if (!exportData) return;
+      const { ships, truncated, fromCache } = exportData;
+      const csv = buildCsvContent(ships);
       const filename = `${targetSite.filePrefix}.csv`;
       downloadFile(filename, csv, 'text/csv;charset=utf-8');
       if (truncated) {
@@ -1114,9 +1667,15 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
           'warn'
         );
       } else {
-        setStatus(`Exported ${ships.length} ships to ${filename}`, 'ok');
+        setStatus(
+          fromCache
+            ? `Exported ${ships.length} cached ships to ${filename}`
+            : `Exported ${ships.length} ships to ${filename}`,
+          'ok'
+        );
       }
     } catch (err) {
+      hideProgress();
       setStatus(err.message || 'Export failed.', 'error');
     } finally {
       setBusy(false);
@@ -1125,23 +1684,17 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
 
   btnJson.addEventListener('click', async () => {
     setBusy(true);
-    setStatus('Scanning RSI Hangar pages…', 'info');
     try {
-      const scanResult = await scanActiveHangarTab();
-      const { ships, truncated } = scanResult;
-      if (ships.length === 0) {
-        const emptyInfo = describeEmptyScan(scanResult);
-        setStatus(emptyInfo.message, emptyInfo.tone);
-        return;
-      }
-      recordScanAndRenderDelta(ships);
+      const exportData = await getShipsForExport();
+      if (!exportData) return;
+      const { ships, truncated, fromCache } = exportData;
       const filename = `${targetSite.filePrefix}.json`;
       downloadFile(
         filename,
         JSON.stringify(
           {
             exportedAt: new Date().toISOString(),
-            source: 'certifleet-hangar-sync',
+            source: EXPORT_SOURCE_ID,
             version: getExtensionVersion(),
             ships,
           },
@@ -1156,9 +1709,15 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
           'warn'
         );
       } else {
-        setStatus(`Exported ${ships.length} ships to ${filename}`, 'ok');
+        setStatus(
+          fromCache
+            ? `Exported ${ships.length} cached ships to ${filename}`
+            : `Exported ${ships.length} ships to ${filename}`,
+          'ok'
+        );
       }
     } catch (err) {
+      hideProgress();
       setStatus(err.message || 'Export failed.', 'error');
     } finally {
       setBusy(false);
@@ -1175,7 +1734,7 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     let lastNavAt = 0;
 
     const getFocusableControls = () =>
-      Array.from(document.querySelectorAll('button, summary, input[type="url"]')).filter((el) => {
+      Array.from(document.querySelectorAll('button, summary, input[type="url"], a[href]')).filter((el) => {
         if (el.disabled) return false;
         if (el.classList.contains('hidden') || el.closest('.hidden')) return false;
         const parentDetails = el.closest('details');
@@ -1238,7 +1797,7 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
         const active = document.activeElement;
         if (!controls.includes(active)) {
           if (controls[0]) controls[0].focus();
-        } else if (active.tagName === 'BUTTON' || active.tagName === 'SUMMARY') {
+        } else if (active.tagName === 'BUTTON' || active.tagName === 'SUMMARY' || active.tagName === 'A') {
           active.click();
         } else if (active.tagName === 'INPUT') {
           active.focus();
@@ -1282,16 +1841,24 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
       customUrlInput.value = savedCustomUrl;
     }
     targetSite = resolveTargetSite(savedCustomUrl);
+
     const lastSummaryRaw = localStorage.getItem(LAST_SUMMARY_KEY);
     if (lastSummaryRaw) {
       const lastSummary = JSON.parse(lastSummaryRaw);
-      if (lastSummary?.metricsText) {
-        renderDeltaSummary(lastSummary.metricsText, lastSummary.detailText || '');
+      if (lastSummary) {
+        if (Array.isArray(lastSummary.ships) && lastSummary.ships.length > 0) {
+          lastScannedShips = lastSummary.ships;
+        }
+        if (lastSummary.metricsText || Array.isArray(lastSummary.ships) || Number.isFinite(lastSummary.total)) {
+          renderFleetSnapshot(lastSummary);
+        }
       }
     }
   } catch {}
 
-  updateSyncButtonLabel();
+  setWebTargetState('ready');
+  setGlassTargetState('checking');
+  updateStepper('checking');
   syncControlStates();
   probeLocalGlass();
   checkTabState();
@@ -1300,11 +1867,18 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    DEFAULT_SITE_URL,
+    GLASS_LABEL,
     injectedHangarScanner,
     computeHangarDelta,
     normalizeShipKey,
     resolveTargetSite,
     validateCustomUrl,
     getExtensionVersion,
+    encodeImportPayload,
+    csvEscape,
+    buildCsvContent,
+    groupShipsForPreview,
+    formatRelativeTime,
   };
 }

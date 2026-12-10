@@ -5,134 +5,238 @@
     <title>CertiFleet · Hangar Sync</title>
     <style>
       :root {
+        /* BRAND_THEME_START */
         --bg: #181b20;
         --panel: #20242b;
-        --border: rgba(255, 255, 255, 0.14);
-        --border-interactive: rgba(255, 255, 255, 0.34);
+        --panel-elevated: #262b34;
+        --panel-hover: #2c323d;
+        --panel-disabled: #232830;
+        --primary-disabled-bg: #2b323d;
+        --primary-disabled-ink: #cbd5e1;
+        --disabled-ink: #9ca3af;
+        --border: rgba(255, 255, 255, 0.12);
+        --border-interactive: rgba(255, 255, 255, 0.28);
+        --border-disabled: rgba(255, 255, 255, 0.16);
         --ink: #f3f4f6;
         --muted: #9ca3af;
         --accent: #ff9f1c;
         --accent-ink: #14161a;
+        --accent-soft: rgba(255, 159, 28, 0.14);
+        --accent-border: rgba(255, 159, 28, 0.52);
         --ok: #34d399;
+        --ok-bg: rgba(52, 211, 153, 0.12);
+        --ok-border: rgba(52, 211, 153, 0.42);
+        --ok-ink: #a7f3d0;
         --warn: #fbbf24;
+        --warn-bg: #2d2417;
+        --warn-hover-bg: #3b2d19;
+        --warn-border: rgba(251, 191, 36, 0.52);
+        --warn-ink: #fde68a;
+        --error: #f87171;
+        --error-bg: #2e1d20;
+        --error-border: rgba(248, 113, 113, 0.52);
+        --error-ink: #fca5a5;
+        /* BRAND_THEME_END */
         --radius: 10px;
       }
-      * { box-sizing: border-box; }
+      * {
+        box-sizing: border-box;
+      }
       body {
-        width: 348px;
+        width: 356px;
         margin: 0;
-        padding: 16px;
+        padding: 14px 16px 13px;
         background: var(--bg);
         color: var(--ink);
         font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        font-size: 14px;
+        font-size: 13.5px;
         line-height: 1.45;
       }
+
+      /* Direction A Single-Line Header */
       .header {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        margin-bottom: 10px;
+        padding-bottom: 10px;
+        margin-bottom: 11px;
+        border-bottom: 1px solid var(--border);
       }
       .brand-wrap {
         display: flex;
         align-items: center;
         gap: 8px;
+        min-width: 0;
       }
       .brand-crest {
         width: 26px;
         height: 26px;
         flex: 0 0 26px;
       }
+      .brand-lockup {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        min-width: 0;
+        white-space: nowrap;
+      }
       h1 {
         margin: 0;
-        font-size: 15px;
+        font-size: 14.5px;
         font-weight: 800;
         letter-spacing: 0.04em;
         color: var(--ink);
+        line-height: 1;
       }
       h1 span {
         color: var(--accent);
       }
-      .glass-pill {
-        display: inline-flex;
+      .brand-sep {
+        color: var(--border-interactive);
+        font-size: 13px;
+        font-weight: 500;
+        user-select: none;
+      }
+      .brand-product {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--muted);
+        letter-spacing: 0.01em;
+      }
+      .version-pill {
+        flex-shrink: 0;
+        padding: 2px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.4;
+      }
+
+      /* 2-Step Guided Stepper */
+      .stepper-box {
+        margin-bottom: 10px;
+      }
+      .stepper {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
         align-items: center;
         gap: 6px;
-        padding: 4px 10px;
-        border-radius: 999px;
+      }
+      .step {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        border-radius: 8px;
         border: 1px solid var(--border);
         background: var(--panel);
         color: var(--muted);
         font-size: 12px;
         font-weight: 600;
+        min-width: 0;
+        transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
       }
-      .glass-pill.connected {
-        border-color: rgba(16, 185, 129, 0.45);
-        color: var(--ok);
+      .step.active {
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--ink);
       }
-      .dot {
-        width: 7px;
-        height: 7px;
+      .step.done {
+        border-color: var(--ok-border);
+        background: var(--ok-bg);
+        color: var(--ok-ink);
+      }
+      .step-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 17px;
+        height: 17px;
+        flex: 0 0 17px;
         border-radius: 999px;
-        background: var(--muted);
-      }
-      .glass-pill.connected .dot {
-        background: var(--ok);
-        box-shadow: 0 0 8px var(--ok);
-      }
-      p {
-        margin: 0 0 12px 0;
-        font-size: 13.5px;
+        background: var(--panel-elevated);
         color: var(--muted);
-        line-height: 1.5;
+        font-size: 10.5px;
+        font-weight: 800;
+        line-height: 1;
       }
+      .step.active .step-badge {
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+      .step.done .step-badge {
+        background: var(--ok);
+        color: var(--accent-ink);
+      }
+      .step-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .step-arrow {
+        color: var(--muted);
+        font-size: 11px;
+        opacity: 0.7;
+        user-select: none;
+      }
+      .step-prompt {
+        margin: 6px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.35;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Buttons */
       .btn {
         width: 100%;
-        min-height: 42px;
+        min-height: 40px;
         margin-bottom: 10px;
-        padding: 10px 14px;
+        padding: 9px 14px;
         border-radius: var(--radius);
         border: 1px solid var(--border-interactive);
         background: var(--panel);
         color: var(--ink);
-        font-size: 14px;
+        font-size: 13.5px;
         font-weight: 700;
         cursor: pointer;
+        white-space: nowrap;
+        transition: border-color 0.14s ease, background 0.14s ease, filter 0.14s ease;
       }
       .btn:hover:not(:disabled) {
+        background: var(--panel-hover);
         border-color: var(--accent);
       }
       .btn.primary {
+        min-height: 42px;
         background: var(--accent);
         color: var(--accent-ink);
         border-color: transparent;
+        font-size: 14px;
+        letter-spacing: 0.01em;
       }
       .btn.primary:hover:not(:disabled) {
+        background: var(--accent);
         filter: brightness(1.07);
       }
-      .btn.warning {
-        margin-top: 8px;
-        margin-bottom: 2px;
-        background: #3d2c14;
-        color: #fde68a;
-        border-color: rgba(251, 191, 36, 0.65);
-      }
-      .btn.warning:hover:not(:disabled) {
-        background: #4a3518;
-        border-color: var(--warn);
-      }
       .btn:disabled {
-        background: #232830;
-        color: #b8c0cc;
-        border-color: rgba(255, 255, 255, 0.22);
+        background: var(--panel-disabled);
+        color: var(--disabled-ink);
+        border-color: var(--border-disabled);
         opacity: 1;
         cursor: not-allowed;
       }
       .btn.primary:disabled {
-        background: #2b323d;
-        color: #cbd5e1;
-        border-color: rgba(255, 255, 255, 0.24);
+        background: var(--primary-disabled-bg);
+        color: var(--primary-disabled-ink);
+        border-color: var(--border-disabled);
         opacity: 1;
         cursor: not-allowed;
       }
@@ -142,91 +246,468 @@
         cursor: wait;
       }
       .btn:focus-visible,
+      .target-btn:focus-visible,
+      .inline-link-btn:focus-visible,
       summary:focus-visible,
       input:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 2px;
       }
-      .delta-card {
-        margin: 0 0 10px 0;
-        padding: 9px 12px;
-        border-radius: var(--radius);
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-left: 3px solid var(--ok);
+
+      /* 3px Live Scan Progress Bar */
+      .progress-track {
+        width: 100%;
+        height: 3px;
+        margin: -4px 0 10px;
+        border-radius: 999px;
+        background: var(--panel-elevated);
+        overflow: hidden;
       }
-      .delta-metrics {
-        font-size: 13px;
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        background: var(--accent);
+        transition: width 0.22s ease;
+      }
+      .progress-fill.is-scanning {
+        background: linear-gradient(90deg, var(--accent) 0%, var(--warn-ink) 50%, var(--accent) 100%);
+        background-size: 200% 100%;
+        animation: progress-shimmer 1.15s linear infinite;
+      }
+      @keyframes progress-shimmer {
+        0% { background-position: 200% 0; }
+        100% { background-position: -200% 0; }
+      }
+
+      /* Independent 2-Target Delivery Strip */
+      .target-strip {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .target-card {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 3px;
+        min-width: 0;
+        padding: 8px 10px;
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--ink);
+        text-align: left;
+        font-family: inherit;
+      }
+      .target-btn {
+        cursor: pointer;
+        border-color: var(--border-interactive);
+        transition: border-color 0.14s ease, background 0.14s ease;
+      }
+      .target-btn:hover:not(:disabled) {
+        background: var(--panel-hover);
+        border-color: var(--accent);
+      }
+      .target-btn:disabled {
+        opacity: 0.72;
+        cursor: wait;
+      }
+      .target-card[data-state='connected'],
+      .target-card[data-state='synced'] {
+        border-color: var(--ok-border);
+      }
+      .target-card[data-state='syncing'] {
+        border-color: var(--accent-border);
+      }
+      .target-card[data-state='failed'] {
+        background: var(--warn-bg);
+        border-color: var(--warn-border);
+      }
+      .target-btn[data-state='failed']:hover:not(:disabled) {
+        background: var(--warn-hover-bg);
+        border-color: var(--warn);
+      }
+      .target-kicker {
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.07em;
+        color: var(--muted);
+        text-transform: uppercase;
+        line-height: 1;
+      }
+      .target-name {
+        width: 100%;
+        font-size: 12.5px;
         font-weight: 700;
         color: var(--ink);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        line-height: 1.25;
       }
-      .delta-detail {
-        margin-top: 3px;
-        font-size: 12px;
+      .target-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        width: 100%;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--muted);
+        line-height: 1.2;
+      }
+      .target-status-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .target-card[data-state='connected'] .target-status,
+      .target-card[data-state='synced'] .target-status {
+        color: var(--ok-ink);
+      }
+      .target-card[data-state='syncing'] .target-status {
+        color: var(--accent);
+      }
+      .target-card[data-state='failed'] .target-status {
+        color: var(--warn-ink);
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        flex: 0 0 7px;
+        border-radius: 999px;
+        background: var(--muted);
+        opacity: 0.7;
+      }
+      .target-card[data-state='connected'] .dot,
+      .target-card[data-state='synced'] .dot {
+        background: var(--ok);
+        opacity: 1;
+        box-shadow: 0 0 6px var(--ok);
+      }
+      .target-card[data-state='syncing'] .dot {
+        background: var(--accent);
+        opacity: 1;
+      }
+      .target-card[data-state='failed'] .dot {
+        background: var(--warn);
+        opacity: 1;
+      }
+
+      /* Quick /glass helper bar */
+      .glass-help {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin: -4px 0 10px;
+        padding: 7px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        font-size: 11.5px;
         color: var(--muted);
       }
+      .inline-link-btn {
+        flex-shrink: 0;
+        padding: 3px 8px;
+        border-radius: 6px;
+        border: 1px solid var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+        font-family: inherit;
+      }
+      .inline-link-btn:hover {
+        filter: brightness(1.1);
+      }
+
+      /* Status Telemetry Bar */
       #status {
-        margin-top: 2px;
-        padding: 10px 12px;
+        margin: 0 0 10px;
+        padding: 9px 11px;
         border-radius: var(--radius);
         background: var(--panel);
         border: 1px solid var(--border);
-        font-size: 13px;
+        font-size: 12.5px;
         color: var(--muted);
-        line-height: 1.45;
+        line-height: 1.4;
       }
       #status.status-warn {
-        background: #2d2417;
-        border-color: rgba(251, 191, 36, 0.55);
+        background: var(--warn-bg);
+        border-color: var(--warn-border);
         border-left: 3px solid var(--warn);
-        color: #fcd34d;
+        color: var(--warn-ink);
       }
       #status.status-error {
-        background: #2e1d20;
-        border-color: rgba(248, 113, 113, 0.55);
-        border-left: 3px solid #f87171;
-        color: #fca5a5;
+        background: var(--error-bg);
+        border-color: var(--error-border);
+        border-left: 3px solid var(--error);
+        color: var(--error-ink);
       }
       #status.status-ok {
+        border-color: var(--ok-border);
         border-left: 3px solid var(--ok);
-        color: #a7f3d0;
+        color: var(--ok-ink);
       }
-      details {
-        margin-top: 10px;
-        border-top: 1px solid var(--border);
-        padding-top: 10px;
+
+      /* Fleet Snapshot Card */
+      .snapshot-card {
+        margin: 0 0 10px;
+        padding: 10px 11px;
+        border-radius: var(--radius);
+        background: var(--panel);
+        border: 1px solid var(--border);
       }
-      summary {
+      .snapshot-head {
         display: flex;
         align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .snapshot-time {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .delta-badge {
+        flex-shrink: 0;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        border: 1px solid var(--ok-border);
+        background: var(--ok-bg);
+        color: var(--ok-ink);
+      }
+      .delta-badge.neutral {
+        border-color: var(--border);
+        background: var(--panel-elevated);
+        color: var(--muted);
+      }
+      .delta-badge.warn {
+        border-color: var(--warn-border);
+        background: var(--warn-bg);
+        color: var(--warn-ink);
+      }
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
         gap: 6px;
-        font-size: 13px;
+      }
+      .kpi-pill {
+        padding: 6px 4px;
+        border-radius: 8px;
+        background: var(--panel-elevated);
+        border: 1px solid var(--border);
+        text-align: center;
+      }
+      .kpi-value {
+        font-size: 14px;
+        font-weight: 800;
+        color: var(--ink);
+        line-height: 1.15;
+        font-variant-numeric: tabular-nums;
+      }
+      .kpi-label {
+        margin-top: 2px;
+        font-size: 10px;
+        font-weight: 600;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .delta-detail {
+        margin-top: 7px;
+        font-size: 11.5px;
+        color: var(--muted);
+        line-height: 1.35;
+      }
+
+      /* Collapsible Scrollable Ship Roster Preview */
+      .roster-details {
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+      .roster-summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 12px;
         font-weight: 600;
         color: var(--muted);
         cursor: pointer;
         user-select: none;
         list-style: none;
         border-radius: 6px;
+        padding: 2px 0;
       }
-      summary::-webkit-details-marker {
+      .roster-summary::-webkit-details-marker {
         display: none;
       }
-      summary::before {
-        content: '▸';
-        display: inline-block;
-        font-size: 11px;
-        line-height: 1;
-        transition: transform 0.16s ease;
-      }
-      details[open] > summary::before {
-        transform: rotate(90deg);
-      }
-      summary:hover {
+      .roster-summary:hover {
         color: var(--ink);
       }
-      .export-hint {
-        margin: 8px 0 0 0;
+      .roster-list {
+        list-style: none;
+        margin: 7px 0 0;
+        padding: 0 2px 0 0;
+        max-height: 132px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .roster-list::-webkit-scrollbar {
+        width: 5px;
+      }
+      .roster-list::-webkit-scrollbar-thumb {
+        background: var(--border-interactive);
+        border-radius: 999px;
+      }
+      .roster-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 5px 7px;
+        border-radius: 7px;
+        background: var(--panel-elevated);
+        border: 1px solid var(--border);
+      }
+      .roster-ship-info {
+        min-width: 0;
+        flex: 1;
+      }
+      .roster-ship-name {
         font-size: 12px;
+        font-weight: 600;
+        color: var(--ink);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .roster-qty {
+        margin-left: 4px;
+        color: var(--accent);
+        font-weight: 700;
+        font-size: 11.5px;
+      }
+      .roster-custom-name {
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .roster-badges {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+      .ship-badge {
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--muted);
+      }
+      .ship-badge.lti {
+        border-color: var(--ok-border);
+        background: var(--ok-bg);
+        color: var(--ok-ink);
+      }
+      .ship-badge.wb {
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      /* Sleek Rounded Card-Row Disclosures */
+      .card-disclosure {
+        margin-top: 8px;
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        background: var(--panel);
+        overflow: hidden;
+      }
+      .card-disclosure > summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 9px 11px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--ink);
+        cursor: pointer;
+        user-select: none;
+        list-style: none;
+      }
+      .card-disclosure > summary::-webkit-details-marker {
+        display: none;
+      }
+      .card-disclosure > summary:hover {
+        background: var(--panel-hover);
+      }
+      .summary-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .caret {
+        display: inline-block;
+        font-size: 10.5px;
+        line-height: 1;
+        color: var(--muted);
+        transition: transform 0.16s ease;
+      }
+      details[open] > summary .caret {
+        transform: rotate(90deg);
+      }
+      .inline-pill {
+        flex-shrink: 0;
+        padding: 2px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--panel-elevated);
+        color: var(--muted);
+        font-size: 10.5px;
+        font-weight: 700;
+        line-height: 1.35;
+      }
+      .inline-pill.accent {
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .inline-pill.ok {
+        border-color: var(--ok-border);
+        background: var(--ok-bg);
+        color: var(--ok-ink);
+      }
+      .disclosure-body {
+        padding: 0 11px 11px;
+        border-top: 1px solid var(--border);
+      }
+      .export-hint {
+        margin: 8px 0 0;
+        font-size: 11.5px;
         color: var(--muted);
         line-height: 1.4;
       }
@@ -237,10 +718,11 @@
         margin-top: 8px;
       }
       .row-2 .btn {
-        min-height: 36px;
-        font-size: 13px;
+        min-height: 34px;
+        font-size: 12.5px;
         font-weight: 600;
         margin-bottom: 0;
+        padding: 7px 10px;
       }
       .custom-box {
         margin-top: 8px;
@@ -249,30 +731,34 @@
         gap: 8px;
       }
       .custom-box label {
-        font-size: 12px;
+        font-size: 11.5px;
         color: var(--muted);
+        line-height: 1.4;
       }
       .custom-box input[type='url'] {
         width: 100%;
         padding: 8px 10px;
         border-radius: 8px;
         border: 1px solid var(--border-interactive);
-        background: var(--panel);
+        background: var(--bg);
         color: var(--ink);
-        font-size: 13px;
+        font-size: 12.5px;
       }
-      .hidden { display: none !important; }
+      .hidden {
+        display: none !important;
+      }
       .footer {
-        margin-top: 12px;
-        font-size: 12px;
+        margin-top: 11px;
+        font-size: 11.5px;
         color: var(--muted);
         text-align: center;
       }
     </style>
   </head>
   <body>
-    <div class="header">
+    <header class="header">
       <div class="brand-wrap">
+        <!-- BRAND_CREST_START -->
         <svg class="brand-crest" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
           <rect x="2" y="2" width="60" height="60" rx="14" fill="#181B20"/>
           <path d="M32 6L54 16.5V41.5L32 57.5L10 41.5V16.5L32 6Z" fill="#20242B" stroke="#FF9F1C" stroke-width="2.1" stroke-linejoin="round"/>
@@ -288,51 +774,138 @@
           <path d="M30.5 30.5L32 35L33.5 30.5Z" fill="#FBBF24"/>
           <path d="M26 43L32 48.5L38 43" stroke="#FF9F1C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <h1>CERTI<span>FLEET</span></h1>
+        <!-- BRAND_CREST_END -->
+        <div class="brand-lockup">
+          <h1>CERTI<span>FLEET</span></h1>
+          <span class="brand-sep" aria-hidden="true">/</span>
+          <span class="brand-product">Hangar Sync</span>
+        </div>
       </div>
-      <span id="glass-pill" class="glass-pill" title="Automatically syncs to CertiFleet Glass when running on your PC">
-        <span class="dot"></span>
-        <span id="glass-pill-text">Web Only</span>
-      </span>
-    </div>
+      <span id="ext-version" class="version-pill">v2.1.0</span>
+    </header>
 
-    <p id="helper-copy">
-      Sync your RSI <strong>My Hangar</strong> privately to <strong>certifleet.org</strong> (and CertiFleet Glass if open) — 100% local in your browser.
-    </p>
+    <section class="stepper-box" aria-label="Sync workflow">
+      <div class="stepper">
+        <div id="step-1" class="step">
+          <span id="step-1-badge" class="step-badge">1</span>
+          <span class="step-label">Open RSI Hangar</span>
+        </div>
+        <span class="step-arrow" aria-hidden="true">→</span>
+        <div id="step-2" class="step">
+          <span id="step-2-badge" class="step-badge">2</span>
+          <span class="step-label">Sync Fleet</span>
+        </div>
+      </div>
+      <p id="step-prompt" class="step-prompt">Checking active tab…</p>
+    </section>
 
     <button id="btn-open-rsi" type="button" class="btn primary hidden">Open RSI My Hangar ↗</button>
-    <button id="btn-sync-web" type="button" class="btn primary">Sync to certifleet.org</button>
+    <button id="btn-sync-web" type="button" class="btn primary hidden">Sync Hangar Now</button>
 
-    <div id="delta-card" class="delta-card hidden" aria-live="polite">
-      <div id="delta-metrics" class="delta-metrics"></div>
-      <div id="delta-detail" class="delta-detail hidden"></div>
+    <div id="scan-progress" class="progress-track hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="scan-progress-fill" class="progress-fill"></div>
+    </div>
+
+    <div class="target-strip" aria-label="Sync targets">
+      <div id="target-web" class="target-card" data-state="ready">
+        <span class="target-kicker">Web Fleet</span>
+        <span id="target-web-host" class="target-name">certifleet.org</span>
+        <span class="target-status">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="target-web-state" class="target-status-text">Ready</span>
+        </span>
+      </div>
+      <button id="target-glass" type="button" class="target-card target-btn" data-state="checking" title="Automatically syncs to CertiFleet Glass when running on your PC">
+        <span class="target-kicker">Desktop</span>
+        <span id="target-glass-name" class="target-name">CertiFleet Glass</span>
+        <span class="target-status">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="target-glass-state" class="target-status-text">Checking…</span>
+        </span>
+      </button>
+    </div>
+
+    <div id="glass-help-bar" class="glass-help hidden">
+      <span id="glass-help-text">CertiFleet Glass not running on :47110.</span>
+      <button id="btn-get-glass" type="button" class="inline-link-btn">Get Glass ↗</button>
     </div>
 
     <div id="status" role="status" aria-live="polite">Checking active tab…</div>
-    <button id="btn-retry-glass" type="button" class="btn warning hidden">Retry Glass Sync</button>
 
-    <details>
-      <summary>Export file (CSV / JSON)</summary>
-      <p id="export-hint" class="export-hint">Open your RSI My Hangar page to enable CSV and JSON exports.</p>
-      <div class="row-2">
-        <button id="btn-csv" type="button" class="btn" disabled>Export CSV</button>
-        <button id="btn-json" type="button" class="btn" disabled>Export JSON</button>
+    <section id="delta-card" class="snapshot-card hidden" aria-live="polite">
+      <div class="snapshot-head">
+        <span id="snapshot-time" class="snapshot-time">Last Sync</span>
+        <span id="snapshot-delta" class="delta-badge neutral">Up to date</span>
       </div>
-    </details>
+      <div class="kpi-grid">
+        <div class="kpi-pill">
+          <div id="kpi-hulls" class="kpi-value">0</div>
+          <div class="kpi-label">Hulls</div>
+        </div>
+        <div class="kpi-pill">
+          <div id="kpi-lti" class="kpi-value">0</div>
+          <div class="kpi-label">LTI</div>
+        </div>
+        <div class="kpi-pill">
+          <div id="kpi-named" class="kpi-value">0</div>
+          <div class="kpi-label">Named</div>
+        </div>
+        <div class="kpi-pill" title="Duplicate hulls across your fleet">
+          <div id="kpi-multi" class="kpi-value">0</div>
+          <div class="kpi-label">Multi</div>
+        </div>
+      </div>
+      <div id="delta-detail" class="delta-detail hidden"></div>
+      <details id="roster-details" class="roster-details hidden">
+        <summary class="roster-summary">
+          <span class="summary-left">
+            <span class="caret" aria-hidden="true">▸</span>
+            <span>Ship Roster Preview</span>
+          </span>
+          <span id="roster-count-pill" class="inline-pill">0 hulls</span>
+        </summary>
+        <ul id="roster-list" class="roster-list"></ul>
+      </details>
+    </section>
 
-    <details>
-      <summary>Custom / White-Label Site URL</summary>
-      <div class="custom-box">
-        <label for="custom-url-input">Optional: point Hangar Sync at a custom org fleet page (leave blank for certifleet.org).</label>
-        <input id="custom-url-input" type="url" placeholder="https://www.certifleet.org/fleet" />
+    <details id="details-export" class="card-disclosure">
+      <summary>
+        <span class="summary-left">
+          <span class="caret" aria-hidden="true">▸</span>
+          <span>Export file (CSV / JSON)</span>
+        </span>
+        <span id="export-pill" class="inline-pill">No cache</span>
+      </summary>
+      <div class="disclosure-body">
+        <p id="export-hint" class="export-hint">Sync on RSI My Hangar once to enable offline CSV and JSON exports.</p>
         <div class="row-2">
-          <button id="btn-save-url" type="button" class="btn">Save URL</button>
-          <button id="btn-reset-url" type="button" class="btn">Reset Default</button>
+          <button id="btn-csv" type="button" class="btn" disabled>Export CSV</button>
+          <button id="btn-json" type="button" class="btn" disabled>Export JSON</button>
         </div>
       </div>
     </details>
 
-    <div class="footer"><span id="ext-version">v2.1.0</span> · Zero passwords · 100% local</div>
+    <details id="details-custom-url" class="card-disclosure">
+      <summary>
+        <span class="summary-left">
+          <span class="caret" aria-hidden="true">▸</span>
+          <span>Custom / White-Label Site URL</span>
+        </span>
+        <span id="custom-url-pill" class="inline-pill">Default</span>
+      </summary>
+      <div class="disclosure-body">
+        <div class="custom-box">
+          <label for="custom-url-input">Optional: point Hangar Sync at a custom org fleet page (leave blank for certifleet.org).</label>
+          <input id="custom-url-input" type="url" placeholder="https://www.certifleet.org/fleet" />
+          <div class="row-2">
+            <button id="btn-save-url" type="button" class="btn">Save URL</button>
+            <button id="btn-reset-url" type="button" class="btn">Reset Default</button>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <div class="footer">Zero passwords · 100% local · Read-only RSI scan</div>
 
     <script src="popup.js"></script>
   </body>
