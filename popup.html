@@ -5,14 +5,14 @@
     <title>CertiFleet · Hangar Sync</title>
     <style>
       :root {
-        --bg: #070b12;
-        --panel: #0f172a;
-        --border: rgba(148, 163, 184, 0.22);
-        --ink: #f1f5f9;
-        --muted: #94a3b8;
-        --accent: #38bdf8;
-        --accent-ink: #070b12;
-        --ok: #10b981;
+        --bg: #181b20;
+        --panel: #20242b;
+        --border: rgba(255, 255, 255, 0.12);
+        --ink: #f3f4f6;
+        --muted: #9ca3af;
+        --accent: #ff9f1c;
+        --accent-ink: #14161a;
+        --ok: #34d399;
         --radius: 10px;
       }
       * { box-sizing: border-box; }
@@ -33,11 +33,24 @@
         gap: 8px;
         margin-bottom: 10px;
       }
+      .brand-wrap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .brand-crest {
+        width: 26px;
+        height: 26px;
+        flex: 0 0 26px;
+      }
       h1 {
         margin: 0;
         font-size: 15px;
         font-weight: 800;
         letter-spacing: 0.04em;
+        color: var(--ink);
+      }
+      h1 span {
         color: var(--accent);
       }
       .glass-pill {
@@ -187,7 +200,24 @@
   </head>
   <body>
     <div class="header">
-      <h1>CertiFleet · Hangar Sync</h1>
+      <div class="brand-wrap">
+        <svg class="brand-crest" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="60" height="60" rx="14" fill="#181B20"/>
+          <path d="M32 6L54 16.5V41.5L32 57.5L10 41.5V16.5L32 6Z" fill="#20242B" stroke="#FF9F1C" stroke-width="2.1" stroke-linejoin="round"/>
+          <path d="M24 30.5L13 21.5L15 31.5L23 36Z" fill="#F59E0B"/>
+          <path d="M24.5 36.5L16 35L19 42.5L26.5 42.5Z" fill="#D97706"/>
+          <path d="M40 30.5L51 21.5L49 31.5L41 36Z" fill="#F59E0B"/>
+          <path d="M39.5 36.5L48 35L45 42.5L37.5 42.5Z" fill="#D97706"/>
+          <path d="M22.5 17.5L29 23.5L32 21.5L35 23.5L41.5 17.5L39.5 31.5L32 36.5L24.5 31.5Z" fill="#2A303A" stroke="#FBBF24" stroke-width="1.5" stroke-linejoin="round"/>
+          <circle cx="27.6" cy="27.2" r="2.7" fill="#FF9F1C"/>
+          <circle cx="36.4" cy="27.2" r="2.7" fill="#FF9F1C"/>
+          <circle cx="27.6" cy="27.2" r="1" fill="#FEF08A"/>
+          <circle cx="36.4" cy="27.2" r="1" fill="#FEF08A"/>
+          <path d="M30.5 30.5L32 35L33.5 30.5Z" fill="#FBBF24"/>
+          <path d="M26 43L32 48.5L38 43" stroke="#FF9F1C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <h1>CERTI<span>FLEET</span></h1>
+      </div>
       <span id="glass-pill" class="glass-pill" title="Automatically syncs to CertiFleet Glass when running on your PC">
         <span class="dot"></span>
         <span id="glass-pill-text">Web Only</span>
