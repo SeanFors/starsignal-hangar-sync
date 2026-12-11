@@ -6,6 +6,15 @@ const CUSTOM_URL_KEY = 'certifleet:hangar-sync:custom-url';
 const LAST_SCAN_KEY = 'certifleet:hangar-sync:last-scan';
 const LAST_SUMMARY_KEY = 'certifleet:hangar-sync:last-summary';
 const EXPORT_SOURCE_ID = 'certifleet-hangar-sync';
+const TARGET_ORG_ID = 'certifleet';
+
+function resolveOrgIdForTarget(site) {
+  const host = String(site?.host || '').toLowerCase();
+  if (host.includes('exoastra')) return 'exoastra';
+  if (host.includes('containmentloss')) return 'containmentloss';
+  if (host.includes('certifleet')) return 'certifleet';
+  return TARGET_ORG_ID;
+}
 
 function validateCustomUrl(rawUrl) {
   const cleaned = String(rawUrl || '').trim();
@@ -914,6 +923,19 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   let lastScanMeta = null;
   let progressHideTimer = null;
   let targetSite = resolveTargetSite('');
+  let activeProfileOrg = '';
+
+  function getActiveOrgId() {
+    return activeProfileOrg || resolveOrgIdForTarget(targetSite);
+  }
+
+  function getScanStorageKey() {
+    return activeProfileOrg ? `${LAST_SCAN_KEY}:${activeProfileOrg}` : LAST_SCAN_KEY;
+  }
+
+  function getSummaryStorageKey() {
+    return activeProfileOrg ? `${LAST_SUMMARY_KEY}:${activeProfileOrg}` : LAST_SUMMARY_KEY;
+  }
 
   if (versionEl) {
     versionEl.textContent = `v${getExtensionVersion()}`;
@@ -1233,7 +1255,7 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   function recordScanAndRenderDelta(ships) {
     let prevNames = null;
     try {
-      const rawPrev = localStorage.getItem(LAST_SCAN_KEY);
+      const rawPrev = localStorage.getItem(getScanStorageKey());
       if (rawPrev) {
         const parsed = JSON.parse(rawPrev);
         if (Array.isArray(parsed)) {
@@ -1262,8 +1284,8 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     renderFleetSnapshot(snapshot);
 
     try {
-      localStorage.setItem(LAST_SCAN_KEY, JSON.stringify(ships.map((s) => s.name)));
-      localStorage.setItem(LAST_SUMMARY_KEY, JSON.stringify(snapshot));
+      localStorage.setItem(getScanStorageKey(), JSON.stringify(ships.map((s) => s.name)));
+      localStorage.setItem(getSummaryStorageKey(), JSON.stringify(snapshot));
     } catch {}
 
     return delta;
@@ -1299,6 +1321,7 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
           ships,
           source: 'rsi-hangar-sync',
           replaceSource: true,
+          org: getActiveOrgId(),
         }),
         signal: controller.signal,
       });
@@ -1470,7 +1493,7 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
       if (isBusy) return;
 
       if (glassState === 'connected' || glassState === 'synced') {
-        chrome.tabs.create({ url: GLASS_LOCAL_BASE });
+        chrome.tabs.create({ url: `${GLASS_LOCAL_BASE}/?skin=${encodeURIComponent(getActiveOrgId())}` });
         return;
       }
 
@@ -1835,26 +1858,60 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     startPolling();
   }
 
+  function hydrateActiveSummary() {
+    lastScannedShips = null;
+    if (deltaCard) deltaCard.classList.add('hidden');
+    if (rosterDetails) rosterDetails.classList.add('hidden');
+    try {
+      const lastSummaryRaw = localStorage.getItem(getSummaryStorageKey());
+      if (lastSummaryRaw) {
+        const lastSummary = JSON.parse(lastSummaryRaw);
+        if (lastSummary) {
+          if (Array.isArray(lastSummary.ships) && lastSummary.ships.length > 0) {
+            lastScannedShips = lastSummary.ships;
+          }
+          if (lastSummary.metricsText || Array.isArray(lastSummary.ships) || Number.isFinite(lastSummary.total)) {
+            renderFleetSnapshot(lastSummary);
+          }
+        }
+      }
+    } catch {}
+    syncControlStates();
+  }
+
   try {
     const savedCustomUrl = localStorage.getItem(CUSTOM_URL_KEY) || '';
     if (savedCustomUrl && customUrlInput) {
       customUrlInput.value = savedCustomUrl;
     }
     targetSite = resolveTargetSite(savedCustomUrl);
-
-    const lastSummaryRaw = localStorage.getItem(LAST_SUMMARY_KEY);
-    if (lastSummaryRaw) {
-      const lastSummary = JSON.parse(lastSummaryRaw);
-      if (lastSummary) {
-        if (Array.isArray(lastSummary.ships) && lastSummary.ships.length > 0) {
-          lastScannedShips = lastSummary.ships;
-        }
-        if (lastSummary.metricsText || Array.isArray(lastSummary.ships) || Number.isFinite(lastSummary.total)) {
-          renderFleetSnapshot(lastSummary);
-        }
-      }
-    }
+    hydrateActiveSummary();
   } catch {}
+
+  window.__hangarSyncHost = {
+    getActiveOrgId,
+    setOrgProfile(profile) {
+      if (!profile || !profile.id || !profile.fleetUrl) return;
+      activeProfileOrg = profile.id;
+      const customRaw = customUrlInput ? customUrlInput.value.trim() : '';
+      targetSite = customRaw ? resolveTargetSite(customRaw) : resolveTargetSite(profile.fleetUrl);
+      if (!customRaw) {
+        targetSite = { ...targetSite, isCustom: false };
+      }
+      if (targetGlassNameEl && profile.glassLabel) {
+        targetGlassNameEl.textContent = profile.glassLabel;
+      }
+      setWebTargetState('ready');
+      hydrateActiveSummary();
+      if (glassConnected) {
+        void fetch(`${GLASS_LOCAL_BASE}/api/fleet/org`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ org: profile.id }),
+        }).catch(() => {});
+      }
+    },
+  };
 
   setWebTargetState('ready');
   setGlassTargetState('checking');
@@ -1863,12 +1920,17 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   probeLocalGlass();
   checkTabState();
   initGamepadNavigation();
+  if (typeof window.__onHangarSyncHostReady === 'function') {
+    window.__onHangarSyncHostReady(window.__hangarSyncHost);
+  }
 }
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     DEFAULT_SITE_URL,
     GLASS_LABEL,
+    TARGET_ORG_ID,
+    resolveOrgIdForTarget,
     injectedHangarScanner,
     computeHangarDelta,
     normalizeShipKey,

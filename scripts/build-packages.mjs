@@ -78,12 +78,116 @@ function replaceBrandUrls(content, targetFleetUrl) {
     .replaceAll('certifleet.org', targetHost);
 }
 
+const COMMAND_STYLE_BLOCK = `
+      .cmd-deck {
+        margin-bottom: 10px;
+        padding: 8px;
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        background: var(--panel);
+      }
+      .cmd-org-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 5px;
+      }
+      .cmd-org-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        min-height: 30px;
+        padding: 4px 6px;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .cmd-org-btn:hover {
+        color: var(--ink);
+        border-color: var(--border-interactive);
+      }
+      .cmd-org-btn.active {
+        background: var(--accent-soft);
+        border-color: var(--accent-border);
+        color: var(--ink);
+      }
+      .cmd-tag {
+        font-size: 9px;
+        font-weight: 800;
+        padding: 1px 4px;
+        border-radius: 3px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        letter-spacing: 0.04em;
+      }
+      .cmd-tag.breach {
+        background: #dc2626;
+        color: #fff;
+      }
+      .cmd-org-note {
+        margin: 6px 0 6px;
+        font-size: 11px;
+        color: var(--muted);
+        line-height: 1.3;
+      }
+      .cmd-portal-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 5px;
+      }
+      .cmd-portal-btn {
+        min-height: 28px;
+        padding: 4px 7px;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: var(--panel-elevated);
+        color: var(--ink);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .cmd-portal-btn:hover {
+        border-color: var(--accent);
+        background: var(--panel-hover);
+      }
+      .cmd-portal-btn.secret {
+        border-color: rgba(248, 113, 113, 0.5);
+        color: #fca5a5;
+      }
+      .cmd-portal-btn.secret:hover {
+        background: rgba(220, 38, 38, 0.22);
+      }
+    </style>`;
+
+const COMMAND_DECK_MARKUP = `    </header>
+
+    <section class="cmd-deck" aria-label="Command Org &amp; Portal Switcher">
+      <div id="cmd-org-switcher" class="cmd-org-row" role="group" aria-label="Active Org">
+        <button type="button" class="cmd-org-btn active" data-cmd-org="exoastra">Exo Astra <span class="cmd-tag">X0</span></button>
+        <button type="button" class="cmd-org-btn" data-cmd-org="containmentloss">Containment <span class="cmd-tag breach">BR</span></button>
+        <button type="button" class="cmd-org-btn" data-cmd-org="certifleet">CF</button>
+      </div>
+      <div id="cmd-org-note" class="cmd-org-note">Sync target &amp; hangar cache: Exo Astra (separate org fleet)</div>
+      <div id="cmd-portal-grid" class="cmd-portal-grid" aria-label="Quick Navigate Portals"></div>
+    </section>`;
+
 function assertCleanExoAstraBuild(targetName, popupHtml, popupJs) {
   const checks = [
     ['www.starsignal.exoastra.org', popupHtml, 'popup.html'],
     ['www.starsignal.exoastra.org', popupJs, 'popup.js'],
     ['CertiFleet Glass', popupHtml, 'popup.html'],
     ['CertiFleet Glass', popupJs, 'popup.js'],
+    ['command-deck.js', popupHtml, 'popup.html'],
+    ['breach.html', popupHtml, 'popup.html'],
     ['#ff9f1c', popupHtml.toLowerCase(), 'popup.html'],
     ['#181b20', popupHtml.toLowerCase(), 'popup.html'],
     ['#20242b', popupHtml.toLowerCase(), 'popup.html'],
@@ -104,7 +208,7 @@ function assertCleanExoAstraBuild(targetName, popupHtml, popupJs) {
   }
 }
 
-function buildTarget({ targetName, manifestOverrides, popupDefaultUrl, brandTheme, glassLabel }) {
+function buildTarget({ targetName, outDir = distDir, manifestOverrides, popupDefaultUrl, brandTheme, glassLabel }) {
   const stageDir = path.join(stagingBase, targetName);
   fs.rmSync(stageDir, { recursive: true, force: true });
   fs.mkdirSync(stageDir, { recursive: true });
@@ -113,26 +217,42 @@ function buildTarget({ targetName, manifestOverrides, popupDefaultUrl, brandThem
   copyRecursive(path.join(rootDir, 'icons'), path.join(stageDir, 'icons'));
 
   let popupHtml = fs.readFileSync(path.join(rootDir, 'popup.html'), 'utf8');
-  if (brandTheme === 'exoastra') {
+  if (brandTheme === 'exoastra' || brandTheme === 'command') {
     const targetGlass = glassLabel || 'Exo Astra Glass';
     popupHtml = popupHtml
       .replace(/\/\* BRAND_THEME_START \*\/[\s\S]*?\/\* BRAND_THEME_END \*\//, EXOASTRA_THEME_BLOCK)
       .replace(/<!-- BRAND_CREST_START -->[\s\S]*?<!-- BRAND_CREST_END -->/, EXOASTRA_CREST_BLOCK)
-      .replace('<title>CertiFleet · Hangar Sync</title>', '<title>Exo Astra · Hangar Sync</title>')
+      .replace(
+        '<title>CertiFleet · Hangar Sync</title>',
+        brandTheme === 'command' ? '<title>Command Deck · Hangar Sync</title>' : '<title>Exo Astra · Hangar Sync</title>'
+      )
       .replace('<h1>CERTI<span>FLEET</span></h1>', '<h1>EXO <span>ASTRA</span></h1>')
       .replaceAll('CertiFleet Glass', targetGlass);
     if (popupDefaultUrl) {
       popupHtml = replaceBrandUrls(popupHtml, popupDefaultUrl);
     }
   }
+  if (brandTheme === 'command') {
+    popupHtml = popupHtml
+      .replace('    </style>', COMMAND_STYLE_BLOCK)
+      .replace('    </header>', COMMAND_DECK_MARKUP)
+      .replace('<script src="popup.js"></script>', '<script src="popup.js"></script>\n    <script src="command-deck.js"></script>');
+    fs.copyFileSync(path.join(__dirname, 'command-deck.js'), path.join(stageDir, 'command-deck.js'));
+  }
   fs.writeFileSync(path.join(stageDir, 'popup.html'), popupHtml, 'utf8');
 
   let popupJs = fs.readFileSync(path.join(rootDir, 'popup.js'), 'utf8');
-  if (brandTheme === 'exoastra') {
+  if (brandTheme === 'exoastra' || brandTheme === 'command') {
     const targetGlass = glassLabel || 'Exo Astra Glass';
     popupJs = popupJs
       .replace("const GLASS_LABEL = 'CertiFleet Glass';", `const GLASS_LABEL = '${targetGlass}';`)
-      .replace("const EXPORT_SOURCE_ID = 'certifleet-hangar-sync';", "const EXPORT_SOURCE_ID = 'exoastra-hangar-sync';")
+      .replace(
+        "const EXPORT_SOURCE_ID = 'certifleet-hangar-sync';",
+        brandTheme === 'command'
+          ? "const EXPORT_SOURCE_ID = 'command-hangar-sync';"
+          : "const EXPORT_SOURCE_ID = 'exoastra-hangar-sync';"
+      )
+      .replace("const TARGET_ORG_ID = 'certifleet';", "const TARGET_ORG_ID = 'exoastra';")
       .replaceAll('CertiFleet Glass', targetGlass);
   }
   if (popupDefaultUrl) {
@@ -147,15 +267,21 @@ function buildTarget({ targetName, manifestOverrides, popupDefaultUrl, brandThem
   const manifest = { ...baseManifest, ...manifestOverrides };
   fs.writeFileSync(path.join(stageDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 
-  const zipPath = path.join(distDir, `${targetName}.zip`);
+  fs.mkdirSync(outDir, { recursive: true });
+  const zipPath = path.join(outDir, `${targetName}.zip`);
   fs.rmSync(zipPath, { force: true });
   execFileSync('zip', ['-r', '-q', zipPath, '.'], { cwd: stageDir });
   return zipPath;
 }
 
+const args = new Set(process.argv.slice(2));
+const includeCommand = args.has('--command');
+const commandOnly = args.has('--command-only');
+const commandDistDir = path.join(rootDir, 'dist-command');
+
 fs.mkdirSync(distDir, { recursive: true });
 
-const targets = [
+const publicTargets = [
   {
     targetName: 'certifleet-hangar-sync-chrome-brave',
     manifestOverrides: {},
@@ -201,7 +327,46 @@ const targets = [
   },
 ];
 
-for (const t of targets) {
+const commandTargets = [
+  {
+    targetName: 'command-hangar-sync-chrome-brave',
+    outDir: commandDistDir,
+    brandTheme: 'command',
+    glassLabel: 'Command Glass',
+    popupDefaultUrl: 'https://starsignal.exoastra.org/fleet',
+    manifestOverrides: {
+      name: 'Command Deck · Hangar Sync',
+      description: 'Private multi-org RSI Hangar Sync & portal launcher (Exo Astra, Containment Loss & CertiFleet) with separate per-org fleets.',
+      action: { ...baseManifest.action, default_title: 'Command Deck · Hangar Sync' },
+    },
+  },
+  {
+    targetName: 'command-hangar-sync-firefox',
+    outDir: commandDistDir,
+    brandTheme: 'command',
+    glassLabel: 'Command Glass',
+    popupDefaultUrl: 'https://starsignal.exoastra.org/fleet',
+    manifestOverrides: {
+      name: 'Command Deck · Hangar Sync',
+      description: 'Private multi-org RSI Hangar Sync & portal launcher (Exo Astra, Containment Loss & CertiFleet) with separate per-org fleets.',
+      action: { ...baseManifest.action, default_title: 'Command Deck · Hangar Sync' },
+      browser_specific_settings: {
+        gecko: {
+          id: 'command-hangar-sync@exoastra.org',
+          strict_min_version: '109.0',
+        },
+      },
+    },
+  },
+];
+
+const targetsToBuild = commandOnly
+  ? commandTargets
+  : includeCommand
+    ? [...publicTargets, ...commandTargets]
+    : publicTargets;
+
+for (const t of targetsToBuild) {
   const out = buildTarget(t);
   console.log(`Built: ${path.relative(rootDir, out)}`);
 }
