@@ -5,6 +5,7 @@ const RSI_HANGAR_URL = 'https://robertsspaceindustries.com/account/pledges';
 const CUSTOM_URL_KEY = 'certifleet:hangar-sync:custom-url';
 const LAST_SCAN_KEY = 'certifleet:hangar-sync:last-scan';
 const LAST_SUMMARY_KEY = 'certifleet:hangar-sync:last-summary';
+const SHIPS_ONLY_KEY = 'certifleet:hangar-sync:ships-only';
 const EXPORT_SOURCE_ID = 'certifleet-hangar-sync';
 const TARGET_ORG_ID = 'certifleet';
 
@@ -283,7 +284,8 @@ function formatRelativeTime(isoString, nowMs = Date.now()) {
  * Self-contained function serialized into the RSI My Hangar tab via chrome.scripting.executeScript.
  * Optional `overrideDocs` parameter allows direct unit testing in Node without a browser tab.
  */
-async function injectedHangarScanner(overrideDocs) {
+async function injectedHangarScanner(overrideDocs, options) {
+  const shipsOnly = options?.shipsOnly !== false;
   const INSURANCE_RANK = (code) => {
     if (!code) return 0;
     const upper = String(code).toUpperCase();
@@ -346,29 +348,40 @@ async function injectedHangarScanner(overrideDocs) {
   ];
 
   const EXPLICIT_NON_SHIP_PATTERNS = [
-    /\b(?:paints?|liver(?:y|ies)|skins?)\b/i,
-    /\b(?:posters?|flair|troph(?:y|ies)|plush(?:ie|y)?|statuettes?|dioramas?|snowglobes?|pennants?|banners?)\b/i,
+    // Paints, liveries, skins, decals, patches
+    /\b(?:paints?|liver(?:y|ies)|skins?|decals?|patch(?:es)?)\b/i,
+    // Statues, models, schematics, hangar boxes, trophies, collectibles & flair
+    /\b(?:posters?|flair|troph(?:y|ies)|plush(?:ie|y)?|statues?|statuettes?|dioramas?|snowglobes?|pennants?|banners?|badges?|medals?|coins?|pins?|flags?|bobbleheads?|figurines?)\b/i,
+    /\b(?:schematics?|blueprints?|holographic|holo(?:gram)?s?|models?|boxes?|box)\b/i,
     /\btakuetsu\b/i,
-    /\b(?:scale|miniature|collectible|display)\s+models?\b/i,
     /\bpuglisi\s+collection\b/i,
     /\blocker\s+from\s+another\s+universe\b/i,
     /\bspace\s+globe\b/i,
-    /\b(?:holotable|jukebox|fishtank|workbench|patron\s+of\s+the\s+arts)\b/i,
-    /\bdigital\s+goodies\b/i,
-    /\bgoodies\s+pack\b/i,
+    /\b(?:holotable|jukebox|fishtank|fish\s+tank|workbench|patron\s+of\s+the\s+arts|vending\s+machine|fabricator)\b/i,
+    /\b(?:paintings?|decorations?|furniture|lamps?|cots?|beds?|chairs?|tables?|desks?|cabinets?|shelves?|rugs?|carpets?|magazines?|books?|calendars?|mugs?|cups?|glasses|bottles?|barware|liquor)\b/i,
+    /\b(?:space\s+)?(?:plants?|cactus|cacti|flowers?|blossoms?|mushrooms?|moss|trees?|vines?|bonsai|terrariums?)\b/i,
+    // Rewards, event souvenirs, goodies packs (never match bare "citizencon" so Mustang CitizenCon 2948 Edition stays valid)
+    /\b(?:digital\s+goodies|goodies\s+pack|war\s+bond|gamescom|christmas\s+reward|luminalia|vip\s+ticket|access\s+pass|citizencon\s+\d*\s*(?:ticket|goodies|pack|digital|trophy|flair))\b/i,
+    /\bcommemorative\s+(?:coin|medal|badge|pin|trophy|poster|plaque)\b/i,
+    /\b\d+[mk]?\s+reward\b/i,
+    /\breward\s+\d{4}\b/i,
+    // Ship upgrades / CCUs
     /^ship\s+upgrades?\s*[-–:]/i,
     /^upgrades?\s*[-–:]/i,
     /\bto\s+.+\s+upgrade(?:\s+edition|\s+warbond|\s+standard)?$/i,
     /\bccu\b/i,
-    /^(?:subscribers?\s+exclusive|gear|merchandise|apparel|clothing|armor|weapons?|fps\s+weapons?|components?|add-ons)\s*[-–:]/i,
-    /\b(?:t-shirt|hoodie|jacket|beanie|hat|pants|gloves|boots|undersuit|helmet|backpack|armor\s+set|flight\s+suit)\b/i,
-    /\b(?:sniper\s+rifle|assault\s+rifle|smg|shotgun|pistol|lmg|grenade\s+launcher|medgun|multitool|multi-tool|combat\s+knife)\b/i,
-    /\b(?:vip\s+ticket|citizencon\s+\d*\s*ticket|access\s+pass)\b/i,
+    // Gear, apparel, armor & body slots
+    /^(?:subscribers?\s+exclusive|gear|merchandise|apparel|clothing|armor|armour|weapons?|fps\s+weapons?|components?|add-ons)\s*[-–:]/i,
+    /\b(?:armor|armour|arms|legs|torso|core|undersuits?|helmets?|backpacks?|flight\s+suits?|envirosuits?|spacesuits?|exosuits?)\b/i,
+    /\b(?:t-shirts?|shirts?|hoodies?|jackets?|coats?|vests?|beanies?|hats?|caps?|goggles|monocle|eyepatch|bandana|scarf|pants|trousers|shorts|gloves|boots|shoes|duster|poncho|overcoat)\b/i,
+    /\b(?:pembroke|novikov|morozov|artimex|arden-sl|chiron|gcd-army|inquisitor|orc-mk|adp-mk|calico|macflex|true\s*def|defiance|dustup|clash|microid|stitcher|citadel)\b/i,
+    // FPS weapons, attachments & tools
+    /\b(?:sniper\s+rifle|assault\s+rifle|battle\s+rifle|railgun|missile\s+launcher|rocket\s+launcher|smg|shotgun|pistol|revolver|lmg|grenade\s+launcher|medgun|paramed|multitool|multi-tool|tractor\s+beam\s+attachment|combat\s+knife|knife|dagger|sword|grenade|medpen|hemozal|optics?|scopes?|suppressors?|silencers?|muzzle|compensator|flash\s+hider|laser\s+pointer|flashlight)\b/i,
   ];
 
   const isPackBonusTitle = (t) => PACK_BONUS_PATTERNS.some((re) => re.test(t));
   const isExplicitNonShipTitle = (t) => EXPLICIT_NON_SHIP_PATTERNS.some((re) => re.test(t));
-  const isNonShipTitle = (t) => isPackBonusTitle(t) || isExplicitNonShipTitle(t);
+  const isNonShipTitle = (t) => isPackBonusTitle(t) || (shipsOnly && isExplicitNonShipTitle(t));
 
   const cleanCustomName = (raw) => {
     if (!raw) return '';
@@ -556,25 +569,38 @@ async function injectedHangarScanner(overrideDocs) {
 
         const kindEl = itemEl.querySelector('.kind');
         const kind = String(kindEl ? kindEl.textContent : '').replace(/\s+/g, ' ').trim();
+        const isShipKind = /\b(?:ship|vehicle|spacecraft|snub|gravlev|hover)\b/i.test(kind);
 
         if (kind) {
           if (/insurance/i.test(kind)) continue;
           if (/\b(?:hangar|game|digital|manual|soundtrack|map|credits|uec|reservation)\b/i.test(kind)) {
             continue;
           }
-          if (
-            /\b(?:upgrade|weapon|component|decoration|skin|paint|livery|equipment|armor|armour|clothing|apparel|flair|poster|trophy|subscriber|merchandise|ticket)\b/i.test(
-              kind
-            ) ||
-            !/\b(?:ship|vehicle|spacecraft|snub|gravlev|hover)\b/i.test(kind)
-          ) {
-            sawExplicitNonShipItem = true;
-            continue;
+          if (shipsOnly) {
+            if (
+              /\b(?:upgrade|weapon|component|decoration|skin|paint|livery|equipment|armor|armour|clothing|apparel|flair|poster|trophy|subscriber|merchandise|ticket)\b/i.test(
+                kind
+              ) ||
+              !isShipKind
+            ) {
+              sawExplicitNonShipItem = true;
+              continue;
+            }
           }
         }
 
+        if (
+          shipsOnly &&
+          !isShipKind &&
+          itemEl.closest &&
+          itemEl.closest('.without-images, .also-contains, .alsocontains')
+        ) {
+          sawExplicitNonShipItem = true;
+          continue;
+        }
+
         if (isPackBonusTitle(rawTitle)) continue;
-        if (isExplicitNonShipTitle(rawTitle)) {
+        if (shipsOnly && isExplicitNonShipTitle(rawTitle)) {
           sawExplicitNonShipItem = true;
           continue;
         }
@@ -878,6 +904,9 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   const scanProgressEl = document.getElementById('scan-progress');
   const scanProgressFillEl = document.getElementById('scan-progress-fill');
 
+  const toggleShipsOnlyEl = document.getElementById('toggle-ships-only');
+  const shipsOnlySubEl = document.getElementById('ships-only-sub');
+
   const targetWebEl = document.getElementById('target-web');
   const targetWebHostEl = document.getElementById('target-web-host');
   const targetWebStateEl = document.getElementById('target-web-state');
@@ -919,11 +948,23 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   let isBusy = false;
   let isScanning = false;
   let hasFreshSessionScan = false;
+  let shipsOnly = true;
   let lastScannedShips = null;
   let lastScanMeta = null;
   let progressHideTimer = null;
   let targetSite = resolveTargetSite('');
   let activeProfileOrg = '';
+
+  function updateShipsOnlyUi() {
+    if (toggleShipsOnlyEl) {
+      toggleShipsOnlyEl.checked = shipsOnly;
+    }
+    if (shipsOnlySubEl) {
+      shipsOnlySubEl.textContent = shipsOnly
+        ? 'Skips armor, paints, flair & models'
+        : 'Includes gear, paints & flair (exports)';
+    }
+  }
 
   function getActiveOrgId() {
     return activeProfileOrg || resolveOrgIdForTarget(targetSite);
@@ -1122,6 +1163,9 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     }
     if (targetGlassBtn) {
       targetGlassBtn.disabled = isBusy;
+    }
+    if (toggleShipsOnlyEl) {
+      toggleShipsOnlyEl.disabled = isBusy;
     }
 
     updateDisclosurePills();
@@ -1418,6 +1462,7 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
       const [{ result }] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         func: injectedHangarScanner,
+        args: [null, { shipsOnly }],
       });
 
       return (
@@ -1757,7 +1802,7 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     let lastNavAt = 0;
 
     const getFocusableControls = () =>
-      Array.from(document.querySelectorAll('button, summary, input[type="url"], a[href]')).filter((el) => {
+      Array.from(document.querySelectorAll('button, summary, input[type="url"], input[type="checkbox"], a[href]')).filter((el) => {
         if (el.disabled) return false;
         if (el.classList.contains('hidden') || el.closest('.hidden')) return false;
         const parentDetails = el.closest('details');
@@ -1823,7 +1868,8 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
         } else if (active.tagName === 'BUTTON' || active.tagName === 'SUMMARY' || active.tagName === 'A') {
           active.click();
         } else if (active.tagName === 'INPUT') {
-          active.focus();
+          if (active.type === 'checkbox') active.click();
+          else active.focus();
         }
       }
       prevA = aPressed;
@@ -1861,7 +1907,7 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
   function hydrateActiveSummary() {
     lastScannedShips = null;
     if (deltaCard) deltaCard.classList.add('hidden');
-    if (rosterDetails) rosterDetails.classList.add('hidden');
+    if (rosterDetailsEl) rosterDetailsEl.classList.add('hidden');
     try {
       const lastSummaryRaw = localStorage.getItem(getSummaryStorageKey());
       if (lastSummaryRaw) {
@@ -1879,7 +1925,27 @@ if (typeof document !== 'undefined' && document.getElementById('status')) {
     syncControlStates();
   }
 
+  if (toggleShipsOnlyEl) {
+    toggleShipsOnlyEl.addEventListener('change', () => {
+      shipsOnly = Boolean(toggleShipsOnlyEl.checked);
+      hasFreshSessionScan = false;
+      try {
+        localStorage.setItem(SHIPS_ONLY_KEY, shipsOnly ? '1' : '0');
+      } catch {}
+      updateShipsOnlyUi();
+      setStatus(
+        shipsOnly
+          ? 'Ships & vehicles only enabled — armor, paints, flair & models will be skipped on next sync.'
+          : 'Full hangar mode enabled — cosmetics, armor & flair will be included in exports.',
+        'info'
+      );
+    });
+  }
+
   try {
+    const savedShipsOnly = localStorage.getItem(SHIPS_ONLY_KEY);
+    shipsOnly = savedShipsOnly === null ? true : savedShipsOnly !== '0';
+    updateShipsOnlyUi();
     const savedCustomUrl = localStorage.getItem(CUSTOM_URL_KEY) || '';
     if (savedCustomUrl && customUrlInput) {
       customUrlInput.value = savedCustomUrl;
