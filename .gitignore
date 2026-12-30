@@ -1,4 +1,4 @@
 dist/
 dist-command/
+node_modules/
 .DS_Store
-
