@@ -56,7 +56,7 @@ PRIVACY & SECURITY FIRST
 - **`activeTab`:** Only accesses the currently active browser tab when the user clicks the extension popup button, to verify whether the user is on their RSI My Hangar page.
 - **`scripting`:** Injects a read-only DOM parser function on demand (only when the user clicks "Sync" or "Export") to read ship titles, custom names, and insurance labels from the user's open RSI My Hangar page.
 - **`host_permissions` (`https://robertsspaceindustries.com/account/pledges*`):** Allows reading paginated RSI My Hangar pages using the user's existing browser session without ever requesting credentials.
-- **`host_permissions` (`http://127.0.0.1:47110/*`, `http://localhost:47110/*`):** Allows optional local loopback sync to the user's own locally running CertiFleet Glass desktop/tablet companion app.
+- **`host_permissions` (`http://127.0.0.1:47110/*`):** Allows optional local loopback sync to the user's own locally running CertiFleet Glass desktop/tablet companion app.
 
 ## 5. Privacy Practices Declaration
 - **Single Purpose:** Privately import a user's Star Citizen RSI Hangar ship list into CertiFleet (or export CSV/JSON).

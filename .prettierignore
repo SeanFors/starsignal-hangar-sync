@@ -1,0 +1,5 @@
+dist/
+dist-command/
+package-lock.json
+*.html
+*.md
